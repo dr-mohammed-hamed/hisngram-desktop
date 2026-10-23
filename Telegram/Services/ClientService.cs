@@ -461,6 +461,8 @@ namespace Telegram.Services
 
         public ClientService(ISession session, bool online, IDeviceInfoService deviceInfoService, ISettingsService settings, ILocaleService locale, IEventAggregator aggregator, IDownloadFolderService downloadFolder)
         {
+            var logFile = System.IO.Path.Combine(Windows.Storage.ApplicationData.Current.LocalFolder.Path, "trace.txt");
+            System.IO.File.AppendAllText(logFile, "ClientService ctor started\n");
             _session = session;
             _deviceInfoService = deviceInfoService;
             _settings = settings;
@@ -471,7 +473,9 @@ namespace Telegram.Services
 
             _savedMessages = new SavedMessagesTopicService(this);
 
+            System.IO.File.AppendAllText(logFile, "ClientService ctor calling Initialize\n");
             Initialize(online);
+            System.IO.File.AppendAllText(logFile, "ClientService ctor completed\n");
         }
 
         public void ViewMessages(long chatId, MessageTopic topicId, Vector<long> messageIds, MessageSource source, bool forceRead)
@@ -511,7 +515,10 @@ namespace Telegram.Services
 
         private void Initialize(bool online = true)
         {
+            var logFile = System.IO.Path.Combine(Windows.Storage.ApplicationData.Current.LocalFolder.Path, "trace.txt");
+            System.IO.File.AppendAllText(logFile, "ClientService.Initialize() creating new Client\n");
             _client = new Client(this);
+            System.IO.File.AppendAllText(logFile, "ClientService.Initialize() new Client done\n");
 
             Task.Factory.StartNew(() =>
             {

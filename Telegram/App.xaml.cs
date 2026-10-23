@@ -70,15 +70,31 @@ namespace Telegram
         /// </summary>
         public App()
         {
-            AppSettings.Initialize();
+            var logFile = System.IO.Path.Combine(Windows.Storage.ApplicationData.Current.LocalFolder.Path, "trace.txt");
+            try
+            {
+                System.IO.File.WriteAllText(logFile, "App() started\n");
+                AppSettings.Initialize();
+                System.IO.File.AppendAllText(logFile, "AppSettings.Initialize() done\n");
 #if !NET9_0_OR_GREATER
-            Native.GarbageCollectionMonitor.Initialize(GC.Collect, AppSettings.Diagnostics.DisableXamlGcCollect, AppSettings.Diagnostics.DisableMemoryPressure);
+                Native.GarbageCollectionMonitor.Initialize(GC.Collect, AppSettings.Diagnostics.DisableXamlGcCollect, AppSettings.Diagnostics.DisableMemoryPressure);
+                System.IO.File.AppendAllText(logFile, "GarbageCollectionMonitor done\n");
 #endif
-            WatchDog.Initialize();
-            LifetimeService.Initialize();
+                WatchDog.Initialize();
+                System.IO.File.AppendAllText(logFile, "WatchDog.Initialize() done\n");
+                LifetimeService.Initialize();
+                System.IO.File.AppendAllText(logFile, "LifetimeService.Initialize() done\n");
 
-            SetApplicationTheme(NightModeService.Current.GetCalculatedApplicationTheme());
-            InitializeComponent();
+                SetApplicationTheme(NightModeService.Current.GetCalculatedApplicationTheme());
+                System.IO.File.AppendAllText(logFile, "SetApplicationTheme done\n");
+                InitializeComponent();
+                System.IO.File.AppendAllText(logFile, "InitializeComponent done\n");
+            }
+            catch (Exception ex)
+            {
+                System.IO.File.AppendAllText(logFile, "CRASH in App(): " + ex.ToString() + "\n");
+                throw;
+            }
         }
 
         protected override void OnWindowActivated(WindowContext window, bool active)
@@ -147,6 +163,8 @@ namespace Telegram
 
         public override async void OnStart(WindowContext window, StartKind startKind, IActivatedEventArgs args)
         {
+            var logFile = System.IO.Path.Combine(Windows.Storage.ApplicationData.Current.LocalFolder.Path, "trace.txt");
+            System.IO.File.AppendAllText(logFile, "OnStart called\n");
 #if DEBUG
             DebugSettings.EnableFrameRateCounter = false;
 #endif
@@ -175,10 +193,12 @@ namespace Telegram
             var service = activeSession.Resolve<IClientService>();
 
             var state = await service.GetAuthorizationStateAsync();
+            System.IO.File.AppendAllText(logFile, "GetAuthorizationStateAsync done: " + state?.GetType().Name + "\n");
 
             if (args is not ShareTargetActivatedEventArgs share)
             {
                 window.Activate(args, navigation, state);
+                System.IO.File.AppendAllText(logFile, "window.Activate done\n");
 
                 _ = Task.Run(() => OnStartSync(startKind, update));
 
@@ -197,6 +217,8 @@ namespace Telegram
 
         public override UIElement CreateRootElement(IActivatedEventArgs args, WindowContext window)
         {
+            var logFile = System.IO.Path.Combine(Windows.Storage.ApplicationData.Current.LocalFolder.Path, "trace.txt");
+            System.IO.File.AppendAllText(logFile, "CreateRootElement called\n");
             var sessionId = Toast.GetSession(args);
             if (sessionId != null)
             {
@@ -217,10 +239,12 @@ namespace Telegram
                 };
             }
 
-            return new RootWindow(window, navigationService)
+            var rootWin = new RootWindow(window, navigationService)
             {
                 FlowDirection = LocaleService.Current.FlowDirection
             };
+            System.IO.File.AppendAllText(logFile, "RootWindow created\n");
+            return rootWin;
         }
 
         public override UIElement CreateRootElement(INavigationService navigationService)

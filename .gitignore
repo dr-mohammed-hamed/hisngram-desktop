@@ -298,3 +298,8 @@ _Pvt_Extensions
 *.md
 /notes/
 
+# TDLib manual packages & temporary artifacts
+/nuget.exe
+/tdlib*.zip
+/tdlib_pkg/
+/tdlib_win_x64/

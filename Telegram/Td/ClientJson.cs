@@ -1,4 +1,4 @@
-﻿//
+//
 // Copyright (c) Fela Ameghino 2015-2026
 //
 // Distributed under the GNU General Public License v3.0. (See accompanying
@@ -78,7 +78,7 @@ namespace Telegram.Td.Api
             }
         }
 
-        public static ReadOnlySpan<byte> ToJson(ArrayPoolBufferWriter buffer, Function obj)
+        public static ReadOnlySpan<byte> ToJson(ArrayPoolBufferWriter buffer, Function obj, long requestId = 0)
         {
             if (_writer == null)
             {
@@ -96,7 +96,7 @@ namespace Telegram.Td.Api
             _writer.Flush();
             _writer.Reset(_buffer);
 
-            return buffer.NullTerminated();
+            return requestId != 0 ? buffer.NullTerminated(requestId) : buffer.NullTerminated();
         }
 
         /// <summary>

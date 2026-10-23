@@ -1,4 +1,4 @@
-﻿//
+//
 // Copyright (c) Fela Ameghino 2015-2026
 //
 // Distributed under the GNU General Public License v3.0. (See accompanying
@@ -59,7 +59,7 @@ namespace Telegram.Td
 
         [LibraryImport("tdjson.dll")]
         [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
-        private static unsafe partial void td_send(int client_id, long request_id, byte* request);
+        private static unsafe partial void td_send(int client_id, byte* request);
 
         [LibraryImport("tdjson.dll")]
         [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
@@ -67,7 +67,7 @@ namespace Telegram.Td
 
         [LibraryImport("tdjson.dll")]
         [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
-        private static unsafe partial byte* td_receive(double timeout, out int client_id, out long request_id);
+        private static unsafe partial byte* td_receive(double timeout);
 #else
         [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
         public delegate void TdLogMessageCallback(int verbosity_level, IntPtr message);
@@ -82,7 +82,7 @@ namespace Telegram.Td
 
         [System.Security.SuppressUnmanagedCodeSecurity]
         [DllImport("tdjson.dll", CallingConvention = CallingConvention.Cdecl)]
-        private static extern unsafe void td_send(int client_id, long request_id, byte* request);
+        private static extern unsafe void td_send(int client_id, byte* request);
 
         [System.Security.SuppressUnmanagedCodeSecurity]
         [DllImport("tdjson.dll", CallingConvention = CallingConvention.Cdecl)]
@@ -90,7 +90,7 @@ namespace Telegram.Td
 
         [System.Security.SuppressUnmanagedCodeSecurity]
         [DllImport("tdjson.dll", CallingConvention = CallingConvention.Cdecl)]
-        private static extern unsafe byte* td_receive(double timeout, out int client_id, out long request_id);
+        private static extern unsafe byte* td_receive(double timeout);
 #endif
 
         private static long _currentRequestId = 0;
@@ -108,14 +108,19 @@ namespace Telegram.Td
 
         public Client(ClientResultHandler updateHandler)
         {
+            var logFile = System.IO.Path.Combine(Windows.Storage.ApplicationData.Current.LocalFolder.Path, "trace.txt");
+            System.IO.File.AppendAllText(logFile, "Client ctor calling td_create_client_id\n");
             _clientId = td_create_client_id();
+            System.IO.File.AppendAllText(logFile, $"td_create_client_id returned {_clientId}\n");
 
             if (updateHandler != null)
             {
                 _updateHandlers[_clientId] = updateHandler;
             }
 
+            System.IO.File.AppendAllText(logFile, "Client ctor calling Send GetOption(version)\n");
             Send(new GetOption("version"));
+            System.IO.File.AppendAllText(logFile, "Client ctor Send done\n");
         }
 
         public unsafe void Send(Function function, Action<Object>? handler = null)
@@ -138,10 +143,10 @@ namespace Telegram.Td
                 _writer.Rent();
             }
 
-            var request = ClientJson.ToJson(_writer, function);
+            var request = ClientJson.ToJson(_writer, function, requestId);
             fixed (byte* bytes = request)
             {
-                td_send(_clientId, requestId, bytes);
+                td_send(_clientId, bytes);
             }
 
             _writer.Reset();
@@ -274,16 +279,66 @@ namespace Telegram.Td
         /// costs 4x per byte on .NET Native, which is why removing only the copy once made the
         /// parse slower rather than faster. See Telegram.Benchmarks/README.md.
         /// </summary>
+        private static unsafe void ExtractIds(byte* ptr, out int clientId, out long requestId)
+        {
+            clientId = 1;
+            requestId = 0;
+
+            if (ptr == null) return;
+
+            byte* p = ptr;
+            while (*p != 0)
+            {
+                if (*p == (byte)'@')
+                {
+                    if (p[1] == (byte)'c' && p[2] == (byte)'l' && p[3] == (byte)'i' && p[4] == (byte)'e' &&
+                        p[5] == (byte)'n' && p[6] == (byte)'t' && p[7] == (byte)'_' && p[8] == (byte)'i' &&
+                        p[9] == (byte)'d' && p[10] == (byte)'"' && p[11] == (byte)':')
+                    {
+                        byte* num = p + 12;
+                        while (*num == (byte)' ' || *num == (byte)'"') num++;
+                        long val = 0;
+                        while (*num >= (byte)'0' && *num <= (byte)'9')
+                        {
+                            val = val * 10 + (*num - (byte)'0');
+                            num++;
+                        }
+                        if (val > 0) clientId = (int)val;
+                        p = num;
+                        continue;
+                    }
+                    if (p[1] == (byte)'e' && p[2] == (byte)'x' && p[3] == (byte)'t' && p[4] == (byte)'r' &&
+                        p[5] == (byte)'a' && p[6] == (byte)'"' && p[7] == (byte)':')
+                    {
+                        byte* num = p + 8;
+                        while (*num == (byte)' ' || *num == (byte)'"') num++;
+                        long val = 0;
+                        while (*num >= (byte)'0' && *num <= (byte)'9')
+                        {
+                            val = val * 10 + (*num - (byte)'0');
+                            num++;
+                        }
+                        requestId = val;
+                        p = num;
+                        continue;
+                    }
+                }
+                p++;
+            }
+        }
+
         public static unsafe Object Receive(double timeout, out int clientId, out long requestId)
         {
             clientId = 0;
             requestId = 0;
 
-            var ptr = td_receive(timeout, out clientId, out requestId);
+            var ptr = td_receive(timeout);
             if (ptr == null || *ptr == 0)
             {
                 return new Error(400, "Can't deserialize");
             }
+
+            ExtractIds(ptr, out clientId, out requestId);
 
             _updateHandlers.TryGetValue(clientId, out ClientResultHandler handler);
 

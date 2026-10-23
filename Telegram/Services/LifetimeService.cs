@@ -60,29 +60,49 @@ namespace Telegram.Services
 
         public LifetimeService()
         {
-            _passcode = new PasscodeService(AppSettings.PasscodeLock);
-            _playback = new PlaybackService();
-            _shortcuts = new ShortcutsService();
-            _proxy = new ProxyService(this);
-            _downloads = new DownloadFolderService();
-            _voip = new VoipCoordinator();
-            _locale = LocaleService.Current;
-
-            var sessions = GetSessionsToInitialize(out int nextId)
-                .OrderByDescending(s => s.IsActive)
-                .ThenByDescending(s => s.IsPrevious)
-                .ToList();
-
-            for (int i = 0; i < sessions.Count; i++)
+            var logFile = System.IO.Path.Combine(Windows.Storage.ApplicationData.Current.LocalFolder.Path, "trace.txt");
+            System.IO.File.AppendAllText(logFile, "LifetimeService() entered\n");
+            try
             {
-                var available = sessions[i];
-                var session = Build(available.Id, i == 0);
+                _passcode = new PasscodeService(AppSettings.PasscodeLock);
+                System.IO.File.AppendAllText(logFile, "PasscodeService done\n");
+                _playback = new PlaybackService();
+                System.IO.File.AppendAllText(logFile, "PlaybackService done\n");
+                _shortcuts = new ShortcutsService();
+                System.IO.File.AppendAllText(logFile, "ShortcutsService done\n");
+                _proxy = new ProxyService(this);
+                System.IO.File.AppendAllText(logFile, "ProxyService done\n");
+                _downloads = new DownloadFolderService();
+                System.IO.File.AppendAllText(logFile, "DownloadFolderService done\n");
+                _voip = new VoipCoordinator();
+                System.IO.File.AppendAllText(logFile, "VoipCoordinator done\n");
+                _locale = LocaleService.Current;
+                System.IO.File.AppendAllText(logFile, "LocaleService done\n");
 
-                _activeItem ??= session;
+                var sessions = GetSessionsToInitialize(out int nextId)
+                    .OrderByDescending(s => s.IsActive)
+                    .ThenByDescending(s => s.IsPrevious)
+                    .ToList();
+                System.IO.File.AppendAllText(logFile, "GetSessionsToInitialize done\n");
+
+                for (int i = 0; i < sessions.Count; i++)
+                {
+                    var available = sessions[i];
+                    var session = Build(available.Id, i == 0);
+
+                    _activeItem ??= session;
+                }
+
+                _activeItem ??= Build(nextId, true);
+                System.IO.File.AppendAllText(logFile, "Build done\n");
+                _proxy.Migrate(_activeItem.Id);
+                System.IO.File.AppendAllText(logFile, "LifetimeService() completed\n");
             }
-
-            _activeItem ??= Build(nextId, true);
-            _proxy.Migrate(_activeItem.Id);
+            catch (Exception ex)
+            {
+                System.IO.File.AppendAllText(logFile, "CRASH in LifetimeService(): " + ex.ToString() + "\n");
+                throw;
+            }
         }
 
         public static void Initialize()
@@ -96,7 +116,10 @@ namespace Telegram.Services
 
         private ISession Build(int id, bool active)
         {
+            var logFile = System.IO.Path.Combine(Windows.Storage.ApplicationData.Current.LocalFolder.Path, "trace.txt");
+            System.IO.File.AppendAllText(logFile, $"Build(id={id}, active={active}) starting\n");
             var session = new SessionImpl(this, _locale, _passcode, _shortcuts, _proxy, _downloads, id, active);
+            System.IO.File.AppendAllText(logFile, $"SessionImpl constructed for id={id}\n");
             _sessions[id] = session;
             return session;
         }
