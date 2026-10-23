@@ -38,3 +38,19 @@ Architectural guidelines, quality contracts, and platform standards for PureGram
 ## Principle V: Verification & Build Gate
 * **Validation**: Run project builds via PowerShell (`.\Build.ps1` or `.\Build.Modern.ps1`) or Visual Studio MSBuild (`msbuild Telegram.slnx`).
 * **Production Integrity**: No `// TODO` or partial code stubs. Deliver complete, type-safe, and robust code.
+
+---
+
+## Principle VI: PureGram Domain & Choke-Point Architecture (معمارية بيورجرام ونقاط الاختناق)
+* **Core Mission & Values**: PureGram Desktop is an Islamic-values-aligned, privacy-first Windows Telegram client dedicated to lowering the gaze (*Ghad al-Basr*), eliminating unmonitored channels, and restricting search to user-owned data.
+* **Strict Prohibition of Scattered Modifications (حظر التعديل الموزع العشوائي)**:
+  - All AI agents and developers are **STRICTLY FORBIDDEN** from scattering custom policy, filtering, or quarantine logic across general Views, ViewModels, or Controls.
+  - All custom domain models, gates, policy services, and resources MUST reside inside `Telegram/PureGram/`.
+* **The Two Immutable Choke Points (نقطتا الاختناق الحاكمتان)**:
+  1. **Protocol & Network Gate**: Any server/network request blocking or sanitization MUST occur at [`Telegram/Services/ClientService.cs`](file:///d:/b/PureGram_Desktop/Unigram/Telegram/Services/ClientService.cs) (`Send` and `SendAsync`) routed through `PureSearchGate`.
+  2. **Navigation & Access Gate**: Any chat, channel, or link quarantine MUST occur at [`Telegram/Common/TLNavigationService.cs`](file:///d:/b/PureGram_Desktop/Unigram/Telegram/Common/TLNavigationService.cs) (`NavigateToChat`) routed through `PureChannelAccessGate`.
+* **Upstream Merge Resilience Contract (سلامة التحديثات الرسمية)**:
+  - Hooks into Unigram original source files must be surgical and minimal (<= 10 lines per choke-point) to guarantee zero git merge conflicts when pulling upstream releases.
+* **Fail-Closed Contract (الإغلاق الوقائي الحتمي)**:
+  - Any server request or channel state that is unverified or blocked MUST fail closed immediately with a synthetic valid empty TDLib response (never throwing unhandled exceptions or returning null that hangs UI skeletons).
+

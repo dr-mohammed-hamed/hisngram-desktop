@@ -18,6 +18,7 @@ using Telegram.Td;
 using Telegram.Td.Api;
 using Telegram.ViewModels;
 using Windows.Storage;
+using Telegram.PureGram.Gates;
 
 namespace Telegram.Services
 {
@@ -1084,11 +1085,22 @@ namespace Telegram.Services
 
         public void Send(Function function, Action<Object> handler = null)
         {
+            if (PureSearchGate.ShouldBlock(function))
+            {
+                handler?.Invoke(PureSearchGate.GetEmptyResult(function));
+                return;
+            }
+
             _client.Send(function, handler);
         }
 
         public Task<Object> SendAsync(Function function)
         {
+            if (PureSearchGate.ShouldBlock(function))
+            {
+                return Task.FromResult(PureSearchGate.GetEmptyResult(function));
+            }
+
             var tsc = new TaskCompletionSource<Object>(TaskCreationOptions.RunContinuationsAsynchronously);
             _client.Send(function, tsc.SetResult);
 

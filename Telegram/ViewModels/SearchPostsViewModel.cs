@@ -1,4 +1,4 @@
-﻿//
+//
 // Copyright (c) Fela Ameghino 2015-2026
 //
 // Distributed under the GNU General Public License v3.0. (See accompanying
@@ -15,6 +15,8 @@ using Telegram.Navigation;
 using Telegram.Services;
 using Telegram.Td.Api;
 using Telegram.Views.Stars.Popups;
+using Telegram.PureGram.Core;
+using Telegram.PureGram.Resources;
 
 namespace Telegram.ViewModels
 {
@@ -129,6 +131,11 @@ namespace Telegram.ViewModels
             State = SearchPostsState.Empty;
             QueryString = query;
 
+            if (PurePolicy.IsGlobalSearchBlocked)
+            {
+                return;
+            }
+
             var response = await ClientService.SendAsync(new GetPublicPostSearchLimits(query));
             if (response is PublicPostSearchLimits limits && !token.IsCancellationRequested)
             {
@@ -143,6 +150,12 @@ namespace Telegram.ViewModels
 
         public void Search()
         {
+            if (PurePolicy.IsGlobalSearchBlocked)
+            {
+                ShowToast(PureStrings.GlobalSearchDisabledShort, ToastPopupIcon.Info);
+                return;
+            }
+
             SearchImpl(_cancellation.Token);
         }
 

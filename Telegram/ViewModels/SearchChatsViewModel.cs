@@ -1,4 +1,4 @@
-﻿//
+//
 // Copyright (c) Fela Ameghino 2015-2026
 //
 // Distributed under the GNU General Public License v3.0. (See accompanying
@@ -22,6 +22,7 @@ using Telegram.Views;
 using Telegram.Views.Popups;
 using Telegram.Views.Profile;
 using Windows.UI.Xaml.Controls;
+using Telegram.PureGram.Core;
 
 namespace Telegram.ViewModels
 {
@@ -479,6 +480,12 @@ namespace Telegram.ViewModels
 
         private async Task LoadChatsAndContactsPart2Async(string query, CancellationToken cancellationToken)
         {
+            if (PurePolicy.IsGlobalSearchBlocked)
+            {
+                _chatsAndContacts2.ClearIfNotEmpty();
+                return;
+            }
+
             var response = await ClientService.SendAsync(new SearchChatsOnServer(query, null, SearchLimit));
             if (response is Td.Api.Chats chats && !cancellationToken.IsCancellationRequested)
             {
@@ -499,6 +506,12 @@ namespace Telegram.ViewModels
 
         private async Task LoadGlobalSearchAsync(string query, CancellationToken cancellationToken)
         {
+            if (PurePolicy.IsGlobalSearchBlocked)
+            {
+                _globalSearch.ClearIfNotEmpty();
+                return;
+            }
+
             var response = await ClientService.SendAsync(new SearchPublicChats(query, null));
             if (response is Td.Api.Chats chats && !cancellationToken.IsCancellationRequested)
             {
