@@ -14,6 +14,7 @@ using Telegram.Controls.Messages;
 using Telegram.Controls.Messages.Content;
 using Telegram.Services;
 using Telegram.Td.Api;
+using Telegram.PureGram.Core;
 using Windows.UI.Xaml;
 using Windows.UI.Xaml.Automation.Peers;
 
@@ -408,6 +409,11 @@ namespace Telegram.ViewModels
 
         public void Handle(UpdateChatSwitchInlineQuery update)
         {
+            if (PurePolicy.IsInlineBotsBlocked)
+            {
+                return;
+            }
+
             if (update.ChatId == _chat?.Id)
             {
                 var bot = ClientService.GetUser(update.BotUserId);

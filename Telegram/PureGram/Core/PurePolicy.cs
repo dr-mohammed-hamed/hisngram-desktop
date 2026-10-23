@@ -21,5 +21,11 @@ namespace Telegram.PureGram.Core
         /// When true, channel quarantine and pre-inspection gate is active.
         /// </summary>
         public static bool IsChannelQuarantineActive { get; set; } = true;
+
+        /// <summary>
+        /// When true, all inline bots, inline query results, and inline switch requests
+        /// are completely intercepted and blocked across the entire application.
+        /// </summary>
+        public static bool IsInlineBotsBlocked { get; set; } = true;
     }
 }

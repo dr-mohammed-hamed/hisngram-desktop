@@ -22,6 +22,7 @@ using Telegram.Native;
 using Telegram.Navigation.Services;
 using Telegram.Services;
 using Telegram.Services.Wallet;
+using Telegram.PureGram.Core;
 using Telegram.Td;
 using Telegram.Td.Api;
 using Telegram.ViewModels.Chats;
@@ -1820,6 +1821,11 @@ namespace Telegram.ViewModels
             }
             else if (inline.Type is InlineKeyboardButtonTypeSwitchInline switchInline)
             {
+                if (PurePolicy.IsInlineBotsBlocked)
+                {
+                    return;
+                }
+
                 var bot = message.GetViaBotUser();
                 if (bot == null)
                 {

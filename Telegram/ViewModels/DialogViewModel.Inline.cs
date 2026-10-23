@@ -14,6 +14,7 @@ using Telegram.Collections;
 using Telegram.Common;
 using Telegram.Services;
 using Telegram.Td.Api;
+using Telegram.PureGram.Core;
 using Windows.Foundation;
 using Windows.UI.Xaml.Data;
 
@@ -54,6 +55,11 @@ namespace Telegram.ViewModels
 
         public async Task<bool> ResolveInlineBotAsync(string text, CancellationToken token)
         {
+            if (PurePolicy.IsInlineBotsBlocked)
+            {
+                return false;
+            }
+
             var username = text.TrimStart('@').TrimEnd(' ');
             if (string.IsNullOrEmpty(username))
             {
@@ -92,6 +98,11 @@ namespace Telegram.ViewModels
 
         public async void ResolveInlineBot(string text, string command = null, CancellationToken token = default)
         {
+            if (PurePolicy.IsInlineBotsBlocked)
+            {
+                return;
+            }
+
             var username = text.TrimStart('@').TrimEnd(' ');
 
             var chat = Chat;
@@ -119,9 +130,10 @@ namespace Telegram.ViewModels
 
         public async void GetInlineBotResults(string query, CancellationToken token)
         {
-            if (CurrentInlineBot == null)
+            if (PurePolicy.IsInlineBotsBlocked || CurrentInlineBot == null)
             {
                 InlineBotResults = null;
+                IsInlineBotResultsLoading = false;
                 return;
             }
 
@@ -162,6 +174,11 @@ namespace Telegram.ViewModels
 
         public async void SendBotInlineResult(InlineQueryResult queryResult, long queryId)
         {
+            if (PurePolicy.IsInlineBotsBlocked)
+            {
+                return;
+            }
+
             var chat = _chat;
             if (chat == null)
             {

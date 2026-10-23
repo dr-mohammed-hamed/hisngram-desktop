@@ -22,17 +22,35 @@ namespace Telegram.PureGram.Gates
         /// </summary>
         public static bool ShouldBlock(Function function)
         {
-            if (!PurePolicy.IsGlobalSearchBlocked || function == null)
+            if (function == null)
             {
                 return false;
             }
 
-            return function is SearchPublicChats
-                or SearchChatsOnServer
-                or SearchPublicPosts
-                or GetPublicPostSearchLimits
-                or SearchHashtags
-                or GetRecommendedChats;
+            if (PurePolicy.IsGlobalSearchBlocked)
+            {
+                if (function is SearchPublicChats
+                    or SearchChatsOnServer
+                    or SearchPublicPosts
+                    or GetPublicPostSearchLimits
+                    or SearchHashtags
+                    or GetRecommendedChats)
+                {
+                    return true;
+                }
+            }
+
+            if (PurePolicy.IsInlineBotsBlocked)
+            {
+                if (function is GetInlineQueryResults
+                    or SendInlineQueryResultMessage
+                    or AddQuickReplyShortcutInlineQueryResultMessage)
+                {
+                    return true;
+                }
+            }
+
+            return false;
         }
 
         /// <summary>
@@ -49,6 +67,9 @@ namespace Telegram.PureGram.Gates
                 SearchPublicPosts => new FoundPublicPosts(Array.Empty<Message>(), string.Empty, new PublicPostSearchLimits(0, 0, 0, 0L, false), false),
                 GetPublicPostSearchLimits => new PublicPostSearchLimits(0, 0, 0, 0L, false),
                 SearchHashtags => new Hashtags(Array.Empty<string>()),
+                GetInlineQueryResults => new InlineQueryResults(0L, null, Array.Empty<InlineQueryResult>(), string.Empty),
+                SendInlineQueryResultMessage => new Message(),
+                AddQuickReplyShortcutInlineQueryResultMessage => new QuickReplyMessage(),
                 _ => new Chats(0, Array.Empty<long>())
             };
         }

@@ -1,4 +1,4 @@
-﻿//
+//
 // Copyright (c) Fela Ameghino 2015-2026
 //
 // Distributed under the GNU General Public License v3.0. (See accompanying
@@ -22,6 +22,7 @@ using Telegram.Navigation.Services;
 using Telegram.Services;
 using Telegram.Td;
 using Telegram.Td.Api;
+using Telegram.PureGram.Core;
 using Telegram.ViewModels.Chats;
 using Telegram.ViewModels.Delegates;
 using Telegram.ViewModels.Supergroups;
@@ -2955,6 +2956,11 @@ namespace Telegram.ViewModels
             {
                 state.Remove("switch_query");
                 state.Remove("switch_bot");
+
+                if (PurePolicy.IsInlineBotsBlocked)
+                {
+                    return;
+                }
 
                 var bot = ClientService.GetUser(userId);
                 if (bot == null || !bot.HasActiveUsername(out string username))
