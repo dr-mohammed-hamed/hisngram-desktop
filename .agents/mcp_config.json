@@ -1,0 +1,32 @@
+{
+  "mcpServers": {
+    "roslyn-mcp": {
+      "command": "C:\\Users\\mh228\\.dotnet\\tools\\roslyn-mcp.exe",
+      "args": []
+    },
+    "ast-grep": {
+      "command": "node",
+      "args": [
+        "C:\\Users\\mh228\\AppData\\Roaming\\npm\\node_modules\\@notprolands\\ast-grep-mcp\\dist\\index.js"
+      ]
+    },
+    "sequential-thinking": {
+      "command": "node",
+      "args": [
+        "C:\\Users\\mh228\\AppData\\Roaming\\npm\\node_modules\\@modelcontextprotocol\\server-sequential-thinking\\dist\\index.js"
+      ]
+    },
+    "code-index-mcp": {
+      "command": "uvx",
+      "args": [
+        "code-index-mcp"
+      ]
+    },
+    "duckduckgo-mcp-server": {
+      "command": "uvx",
+      "args": [
+        "duckduckgo-mcp-server"
+      ]
+    }
+  }
+}

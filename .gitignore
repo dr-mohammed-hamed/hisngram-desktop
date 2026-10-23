@@ -296,6 +296,8 @@ _Pvt_Extensions
 # repository. Ignoring a file does not untrack it, so the public docs already in the repository
 # stay as they are.
 *.md
+!/.specify/**
+!/.agents/**
 /notes/
 
 # TDLib manual packages & temporary artifacts
@@ -303,3 +305,4 @@ _Pvt_Extensions
 /tdlib*.zip
 /tdlib_pkg/
 /tdlib_win_x64/
+/graphify-out/
