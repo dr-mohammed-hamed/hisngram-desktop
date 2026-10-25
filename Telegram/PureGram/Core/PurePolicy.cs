@@ -27,5 +27,13 @@ namespace Telegram.PureGram.Core
         /// are completely intercepted and blocked across the entire application.
         /// </summary>
         public static bool IsInlineBotsBlocked { get; set; } = true;
+
+        /// <summary>
+        /// When true, the entire Stories feature is permanently disabled across the
+        /// application: no viewing, posting, interacting, linking or statistics.
+        /// Stories bypass all content review, so they are blocked at the protocol
+        /// gate and every user interface entry point.
+        /// </summary>
+        public static bool IsStoriesBlocked { get; set; } = true;
     }
 }

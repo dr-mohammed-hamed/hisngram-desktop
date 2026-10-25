@@ -16,6 +16,7 @@ using Telegram.Controls;
 using Telegram.Converters;
 using Telegram.Navigation;
 using Telegram.Navigation.Services;
+using Telegram.PureGram.Core;
 using Telegram.Services;
 using Telegram.Services.Wallet;
 using Telegram.Td.Api;
@@ -253,14 +254,22 @@ namespace Telegram.ViewModels
 
                 if (MyProfile && user.Id == ClientService.Options.MyId)
                 {
-                    tabs.Add(new ProfileTabItem(new ProfileTabPosts(), ChatStoriesType.Pinned, PinnedStoriesTab.Items, Strings.R.ProfileStoriesCount));
+                    // PureGram: stories disabled by policy
+                    if (!PurePolicy.IsStoriesBlocked)
+                    {
+                        tabs.Add(new ProfileTabItem(new ProfileTabPosts(), ChatStoriesType.Pinned, PinnedStoriesTab.Items, Strings.R.ProfileStoriesCount));
+                    }
 
                     if (cached != null && cached.GiftCount > 0)
                     {
                         tabs.Add(new ProfileTabItem(new ProfileTabGifts(), null, cached.GiftCount, Strings.R.ProfileGiftsCount));
                     }
 
-                    tabs.Add(new ProfileTabItem(new ProfileTabArchivedPosts(), ChatStoriesType.Archive, ArchivedStoriesTab.Items, Strings.R.ProfileStoriesArchiveCount));
+                    // PureGram: stories disabled by policy
+                    if (!PurePolicy.IsStoriesBlocked)
+                    {
+                        tabs.Add(new ProfileTabItem(new ProfileTabArchivedPosts(), ChatStoriesType.Archive, ArchivedStoriesTab.Items, Strings.R.ProfileStoriesArchiveCount));
+                    }
                 }
                 else
                 {
@@ -273,13 +282,13 @@ namespace Telegram.ViewModels
                     {
                         tabs.Add(new ProfileTabItem(new ProfileTabSavedChats(), null, SavedChatsTab.Items, Strings.R.Chats));
                     }
-                    else if (cached?.BotInfo != null && cached.BotInfo.HasMediaPreviews)
+                    else if (cached?.BotInfo != null && cached.BotInfo.HasMediaPreviews && !PurePolicy.IsStoriesBlocked) // PureGram: stories disabled by policy
                     {
                         tabs.Add(new ProfileTabItem(new ProfileTabPreviews(), ChatStoriesType.Pinned, PinnedStoriesTab.Items, Strings.R.ProfileStoriesCount));
                     }
                     else
                     {
-                        if (cached != null && cached.HasPostedToProfileStories)
+                        if (cached != null && cached.HasPostedToProfileStories && !PurePolicy.IsStoriesBlocked) // PureGram: stories disabled by policy
                         {
                             tabs.Add(new ProfileTabItem(new ProfileTabPosts(), ChatStoriesType.Pinned, PinnedStoriesTab.Items, Strings.R.ProfileStoriesCount));
                         }
@@ -317,7 +326,7 @@ namespace Telegram.ViewModels
                 cached ??= await ClientService.SendAsync(new GetSupergroupFullInfo(supergroup.Id)) as SupergroupFullInfo;
                 mainTab = cached?.MainProfileTab;
 
-                if (ForumTopic == null && cached?.HasPinnedStories is true)
+                if (ForumTopic == null && cached?.HasPinnedStories is true && !PurePolicy.IsStoriesBlocked) // PureGram: stories disabled by policy
                 {
                     tabs.Add(new ProfileTabItem(new ProfileTabPosts(), ChatStoriesType.Pinned, PinnedStoriesTab.Items, Strings.R.ProfileStoriesCount));
                 }
@@ -693,6 +702,12 @@ namespace Telegram.ViewModels
         {
             var chat = _chat;
             if (chat == null)
+            {
+                return;
+            }
+
+            // PureGram: stories disabled by policy
+            if (PurePolicy.IsStoriesBlocked)
             {
                 return;
             }

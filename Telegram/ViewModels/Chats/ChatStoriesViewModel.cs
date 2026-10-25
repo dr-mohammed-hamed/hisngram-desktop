@@ -204,6 +204,12 @@ namespace Telegram.ViewModels.Chats
 
         public void OpenArchive()
         {
+            // PureGram: stories disabled by policy
+            if (Telegram.PureGram.Core.PurePolicy.IsStoriesBlocked)
+            {
+                return;
+            }
+
             NavigationService.Navigate(typeof(ChatStoriesPage), new ChatStoriesArgs(Chat.Id, ChatStoriesType.Archive));
         }
 
@@ -457,6 +463,12 @@ namespace Telegram.ViewModels.Chats
 
         public void OpenStory(StoryViewModel story, Rect origin, Func<ActiveStoriesViewModel, Rect> closing)
         {
+            // PureGram: stories disabled by policy
+            if (Telegram.PureGram.Core.PurePolicy.IsStoriesBlocked)
+            {
+                return;
+            }
+
             var activeStories = new ActiveStoriesViewModel(ClientService, Settings, Aggregator, story, ItemsView);
             var viewModel = StoryListViewModel.Create(NavigationService, activeStories);
 

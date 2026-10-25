@@ -20,6 +20,7 @@ using Telegram.Entities;
 using Telegram.Native;
 using Telegram.Navigation;
 using Telegram.Navigation.Services;
+using Telegram.PureGram.Core;
 using Telegram.Services;
 using Telegram.Services.Factories;
 using Telegram.Td.Api;
@@ -284,6 +285,12 @@ namespace Telegram.ViewModels.Stories
 
         public async void AddStory()
         {
+            // PureGram: stories disabled by policy
+            if (PurePolicy.IsStoriesBlocked)
+            {
+                return;
+            }
+
             try
             {
                 // Before the picker, so that nobody edits a story they then cannot post.
@@ -352,6 +359,12 @@ namespace Telegram.ViewModels.Stories
 
         public void OpenStory(ActiveStoriesViewModel activeStories, Rect origin, Func<ActiveStoriesViewModel, Rect> closing)
         {
+            // PureGram: stories disabled by policy
+            if (PurePolicy.IsStoriesBlocked)
+            {
+                return;
+            }
+
             var viewModel = new StoryListViewModel(ClientService, Settings, Aggregator, Items.ToArray());
             viewModel.NavigationService = NavigationService;
             viewModel.UpdateSelectedItem();
@@ -397,7 +410,12 @@ namespace Telegram.ViewModels.Stories
 
                 _storyList = storyList;
 
-                _ = LoadMoreItemsAsync(0);
+                // PureGram: stories disabled by policy — never load the list and never fetch more
+                _hasMoreItems = !PurePolicy.IsStoriesBlocked;
+                if (_hasMoreItems)
+                {
+                    _ = LoadMoreItemsAsync(0);
+                }
             }
 
             public Task ReloadAsync(StoryList storyList)

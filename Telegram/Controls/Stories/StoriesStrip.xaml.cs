@@ -35,6 +35,12 @@ namespace Telegram.Controls.Stories
         {
             InitializeComponent();
 
+            // PureGram: stories disabled by policy — collapse the whole strip, including any cached stories
+            if (Telegram.PureGram.Core.PurePolicy.IsStoriesBlocked)
+            {
+                Visibility = Visibility.Collapsed;
+            }
+
             _scrollDebouncer = new EventDebouncer<NotifyCollectionChangedEventArgs>(100,
                 handler => ViewModel.Items.CollectionChanged += new NotifyCollectionChangedEventHandler(handler),
                 handler => ViewModel.Items.CollectionChanged -= new NotifyCollectionChangedEventHandler(handler));

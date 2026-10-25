@@ -1999,6 +1999,7 @@
     <Compile Include="Services\ClientService.cs" />
     <Compile Include="PureGram\Core\PurePolicy.cs" />
     <Compile Include="PureGram\Gates\PureSearchGate.cs" />
+    <Compile Include="PureGram\Gates\PureStoriesGate.cs" />
     <Compile Include="PureGram\Resources\PureStrings.cs" />
     <Compile Include="Services\Session.cs" />
     <Compile Include="Services\SettingsService.cs" />

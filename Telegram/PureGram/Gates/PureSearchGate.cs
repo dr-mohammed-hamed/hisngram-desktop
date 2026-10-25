@@ -27,6 +27,12 @@ namespace Telegram.PureGram.Gates
                 return false;
             }
 
+            // PureGram: stories disabled by policy — delegated to the dedicated stories gate
+            if (PureStoriesGate.ShouldBlock(function))
+            {
+                return true;
+            }
+
             if (PurePolicy.IsGlobalSearchBlocked)
             {
                 if (function is SearchPublicChats
@@ -59,6 +65,12 @@ namespace Telegram.PureGram.Gates
         /// </summary>
         public static Object GetEmptyResult(Function function)
         {
+            // PureGram: stories disabled by policy — stories functions resolve through the stories gate
+            if (PureStoriesGate.ShouldBlock(function))
+            {
+                return PureStoriesGate.GetEmptyResult(function);
+            }
+
             return function switch
             {
                 SearchPublicChats => new Chats(0, Array.Empty<long>()),
@@ -70,7 +82,7 @@ namespace Telegram.PureGram.Gates
                 GetInlineQueryResults => new InlineQueryResults(0L, null, Array.Empty<InlineQueryResult>(), string.Empty),
                 SendInlineQueryResultMessage => new Message(),
                 AddQuickReplyShortcutInlineQueryResultMessage => new QuickReplyMessage(),
-                _ => new Chats(0, Array.Empty<long>())
+                _ => new Error(400, "Blocked by PureGram policy")
             };
         }
     }

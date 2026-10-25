@@ -116,6 +116,12 @@ namespace Telegram.Controls
                 return;
             }
 
+            // PureGram: stories disabled by policy — a cached story ring must not open the viewer
+            if (Telegram.PureGram.Core.PurePolicy.IsStoriesBlocked)
+            {
+                return;
+            }
+
             var transform = TransformToVisual(null);
             var point = transform.TransformPoint(new Point());
 

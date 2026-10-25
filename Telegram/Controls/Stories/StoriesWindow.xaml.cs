@@ -299,6 +299,12 @@ namespace Telegram.Controls.Stories
         /// </summary>
         public static void ShowStory(INavigationService navigationService, Story story, StoryOpenOrigin origin, Rect point, Func<ActiveStoriesViewModel, Rect> closing)
         {
+            // PureGram: stories disabled by policy — block every story opened from a message, link or mention
+            if (Telegram.PureGram.Core.PurePolicy.IsStoriesBlocked)
+            {
+                return;
+            }
+
             var session = navigationService.Session;
 
             var activeStories = new ActiveStoriesViewModel(session.Resolve<IClientService>(), session.Resolve<ISettingsService>(), session.Resolve<IEventAggregator>(), story);
