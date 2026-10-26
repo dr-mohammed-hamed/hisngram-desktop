@@ -9,6 +9,8 @@ using System;
 using Telegram.Common;
 using Telegram.Services;
 using Telegram.Td.Api;
+using Telegram.PureGram.Gates;
+using Telegram.PureGram.Resources;
 using Telegram.ViewModels.Delegates;
 
 namespace Telegram.ViewModels
@@ -655,6 +657,16 @@ namespace Telegram.ViewModels
         /// </summary>
         protected MessageContent ApplyEphemeralContent(Message message)
         {
+            if ((message.ForwardInfo?.Origin is MessageOriginChannel forwardChannel
+                    && PureChannelAccessGate.Decide(forwardChannel.ChatId) == GateDecision.BlockedExplicit)
+                || (message.ForwardInfo?.Origin is MessageOriginChat forwardChat
+                    && PureChannelAccessGate.Decide(forwardChat.SenderChatId) == GateDecision.BlockedExplicit))
+            {
+                _ephemeral = null;
+                ReplyMarkup = null;
+                return new MessageText(new FormattedText(PureStrings.ForwardedFromBlockedChannelNotice, Array.Empty<TextEntity>()), null, null);
+            }
+
             var ephemeral = message.EphemeralContent;
 
             _ephemeral = ephemeral == null ? null : new EphemeralOverlay

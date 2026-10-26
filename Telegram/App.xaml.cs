@@ -8,6 +8,7 @@
 using System;
 using System.Threading.Tasks;
 using Telegram.Common;
+using Telegram.PureGram.Cloud;
 using Telegram.Navigation;
 using Telegram.Navigation.Services;
 using Telegram.Services;
@@ -151,6 +152,8 @@ namespace Telegram
 
         public override void OnInitialize(IActivatedEventArgs args)
         {
+            _ = PureCloudClient.Instance.SyncCloudAsync();
+
             //Locator.Configure();
             //UnigramContainer.Current.ResolveType<IGenerationService>();
 

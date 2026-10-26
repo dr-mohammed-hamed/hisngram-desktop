@@ -1,4 +1,4 @@
-﻿//
+//
 // Copyright (c) Fela Ameghino 2015-2026
 //
 // Distributed under the GNU General Public License v3.0. (See accompanying
@@ -22,6 +22,7 @@ using Telegram.Converters;
 using Telegram.Native;
 using Telegram.Navigation;
 using Telegram.Navigation.Services;
+using Telegram.PureGram.Gates;
 using Telegram.Services;
 using Telegram.Streams;
 using Telegram.Td;
@@ -740,8 +741,17 @@ namespace Telegram.Controls.Cells
             _stateLabel = UpdateStateIcon(chat.LastReadOutboxMessageId, chat, chat.DraftMessage, chat.LastMessage, chat.LastMessage?.SendingState);
             TimeLabel.Text = _stateLabel + "\u00A0" + _dateLabel;
 
-            UpdateBriefLabel(chat, UpdateBriefLabel(chat, position, out MinithumbnailId thumbnail));
-            UpdateMinithumbnail(thumbnail);
+            if (PureChannelAccessGate.TryGetMaskedBrief(chat, out var maskedBrief))
+            {
+                FromLabel.Text = DraftLabel.Text = string.Empty;
+                UpdateBriefLabel(chat, maskedBrief);
+                UpdateMinithumbnail(null);
+            }
+            else
+            {
+                UpdateBriefLabel(chat, UpdateBriefLabel(chat, position, out MinithumbnailId thumbnail));
+                UpdateMinithumbnail(thumbnail);
+            }
 
             if (updateChatLists)
             {
@@ -888,6 +898,18 @@ namespace Telegram.Controls.Cells
         {
             if (_clientService == null || !_templateApplied)
             {
+                return;
+            }
+
+            if (!PureChannelAccessGate.IsChatAllowed(chat))
+            {
+                Segments.SetChat(_clientService, null, 48);
+                Photo.Source = PureChannelAccessGate.GetMaskedAvatar(chat);
+                SelectionOutline.RadiusX = SelectionOutline.RadiusY = 24;
+                if (LiveBadge != null)
+                {
+                    UnloadTemplateChild(ref LiveBadge);
+                }
                 return;
             }
 

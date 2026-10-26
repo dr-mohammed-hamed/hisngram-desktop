@@ -15,6 +15,7 @@ using Telegram.Common;
 using Telegram.Controls;
 using Telegram.Navigation;
 using Telegram.Navigation.Services;
+using Telegram.PureGram.Gates;
 using Telegram.Services;
 using Telegram.Services.Settings;
 using Telegram.Td.Api;
@@ -84,6 +85,15 @@ namespace Telegram.ViewModels
         public virtual bool CanBeDownloaded(object content, File file)
         {
             var chat = Chat;
+            if (chat != null && !PureChannelAccessGate.IsChatAllowed(chat))
+            {
+                if (file != null)
+                {
+                    PureChannelAccessGate.RegisterRestrictedFile(file.Id, chat.Id);
+                }
+                return false;
+            }
+
             if (chat == null || ClientService.IsDownloadFileCanceled(file.Id))
             {
                 return false;
@@ -162,6 +172,11 @@ namespace Telegram.ViewModels
 
         public void DownloadFile(MessageViewModel message, File file)
         {
+            if (file == null || (message != null && !PureChannelAccessGate.CanDownload(message.ChatId, file.Id)))
+            {
+                return;
+            }
+
             ClientService.DownloadFile(file.Id, 32);
         }
 

@@ -12,6 +12,7 @@ using System.Threading.Tasks;
 using Telegram.Controls;
 using Telegram.Navigation;
 using Telegram.Navigation.Services;
+using Telegram.PureGram.Gates;
 using Telegram.Services;
 using Telegram.Td.Api;
 using Telegram.ViewModels;
@@ -421,6 +422,11 @@ namespace Telegram.Common
             }
             else if (sender is MessageSenderChat chat)
             {
+                if (PureChannelAccessGate.CheckBlockSender(this, _clientService, sender))
+                {
+                    return;
+                }
+
                 Navigate(typeof(ProfilePage), chat.ChatId, state: state, infoOverride: infoOverride);
             }
         }
@@ -437,6 +443,11 @@ namespace Telegram.Common
             }
 
             if (chat == null)
+            {
+                return;
+            }
+
+            if (PureChannelAccessGate.CheckBlockNavigation(this, chat))
             {
                 return;
             }
@@ -986,6 +997,16 @@ namespace Telegram.Common
 
             await ShowPopupAsync(new SettingsPasswordDonePopup());
             return passwordState;
+        }
+
+        public override bool Navigate(Type page, object parameter = null, NavigationState state = null, NavigationTransitionInfo infoOverride = null, bool navigationStackEnabled = true)
+        {
+            if (PureChannelAccessGate.CheckBlockNavigation(this, _clientService, page, parameter))
+            {
+                return false;
+            }
+
+            return base.Navigate(page, parameter, state, infoOverride, navigationStackEnabled);
         }
     }
 }

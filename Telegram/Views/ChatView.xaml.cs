@@ -3871,7 +3871,7 @@ namespace Telegram.Views
                 flyout.CreateFlyoutItem(MessageAddContact_Loaded, ViewModel.AddToContacts, message, Strings.AddContactTitle, Icons.Person);
                 //CreateFlyoutItem(ref flyout, MessageSaveDownload_Loaded, ViewModel.MessageSaveDownloadCommand, messageCommon, Strings.SaveToDownloads);
 
-                if (properties.CustomEmojiIds.Count > 0)
+                if (properties.CustomEmojiIds?.Count > 0)
                 {
                     LoadMessageEmojis(message, flyout, properties.CustomEmojiIds);
                 }

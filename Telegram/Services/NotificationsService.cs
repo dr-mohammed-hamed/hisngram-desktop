@@ -18,6 +18,7 @@ using Telegram.Converters;
 using Telegram.Navigation;
 using Telegram.Td;
 using Telegram.Td.Api;
+using Telegram.PureGram.Gates;
 using Telegram.ViewModels;
 using Telegram.Views;
 using Windows.Data.Xml.Dom;
@@ -547,6 +548,12 @@ namespace Telegram.Services
             if (chat == null)
             {
                 Logger.Info("Chat is null");
+                return;
+            }
+
+            if (!PureChannelAccessGate.IsChatAllowed(chat))
+            {
+                _clientService.Send(new RemoveNotification(groupId, id));
                 return;
             }
 

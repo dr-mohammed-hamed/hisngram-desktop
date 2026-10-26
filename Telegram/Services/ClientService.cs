@@ -1091,6 +1091,12 @@ namespace Telegram.Services
                 return;
             }
 
+            if (PureChannelAccessGate.ShouldBlockFunction(function, out var emptyResult))
+            {
+                handler?.Invoke(emptyResult);
+                return;
+            }
+
             _client.Send(function, handler);
         }
 
@@ -1099,6 +1105,11 @@ namespace Telegram.Services
             if (PureSearchGate.ShouldBlock(function))
             {
                 return Task.FromResult(PureSearchGate.GetEmptyResult(function));
+            }
+
+            if (PureChannelAccessGate.ShouldBlockFunction(function, out var emptyResult))
+            {
+                return Task.FromResult(emptyResult);
             }
 
             var tsc = new TaskCompletionSource<Object>(TaskCreationOptions.RunContinuationsAsynchronously);

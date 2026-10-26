@@ -773,6 +773,11 @@ namespace Telegram.Controls
                 text = ProfilePictureSourceText.GetChat(clientService, chat, shape);
             }
 
+            if (!PureGram.Gates.PureChannelAccessGate.IsChatAllowed(chat))
+            {
+                return PureGram.Gates.PureChannelAccessGate.GetMaskedAvatar(chat, shape);
+            }
+
             var photo = chat.Photo;
             if (photo != null)
             {
@@ -786,6 +791,27 @@ namespace Telegram.Controls
         {
             ProfilePictureSourceText text;
             text = ProfilePictureSourceText.GetChat(clientService, chat);
+
+            if (!PureGram.Gates.PureChannelAccessGate.IsChatAllowed(chat.ChatId))
+            {
+                if (chat.Photo != null)
+                {
+                    if (chat.Photo.Small != null)
+                    {
+                        PureGram.Gates.PureChannelAccessGate.RegisterRestrictedFile(chat.Photo.Small.Id, chat.ChatId);
+                    }
+
+                    if (chat.Photo.Big != null)
+                    {
+                        PureGram.Gates.PureChannelAccessGate.RegisterRestrictedFile(chat.Photo.Big.Id, chat.ChatId);
+                    }
+                }
+
+                var glyph = PureGram.Gates.PureChannelAccessGate.Decide(chat.ChatId) == PureGram.Gates.GateDecision.BlockedExplicit
+                    ? Media.Icons.ShieldError
+                    : Media.Icons.LockClosedFilled24;
+                return ProfilePictureSourceText.GetGlyph(glyph, long.MinValue);
+            }
 
             var photo = chat.Photo;
             if (photo != null)
@@ -935,7 +961,7 @@ namespace Telegram.Controls
 
         public static ProfilePictureSourceText GetGlyph(string glyph, long id = 5, ProfilePictureShape shape = ProfilePictureShape.Ellipse)
         {
-            return ProfilePictureSourceText.FromId(glyph, true, id);
+            return ProfilePictureSourceText.FromId(glyph, true, id, shape);
         }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
