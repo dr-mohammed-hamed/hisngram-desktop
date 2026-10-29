@@ -15,6 +15,7 @@
                         xmlns:muxc="using:Microsoft.UI.Xaml.Controls"
                         xmlns:service="using:Telegram.Controls.Messages.Service"
                         xmlns:contents="using:Telegram.Controls.Messages.Content"
+                        xmlns:puregram="using:Telegram.PureGram.UI"
                         mc:Ignorable="d"
                         Connected="OnLoaded"
                         Disconnected="OnUnloaded"
@@ -1719,5 +1720,10 @@
                              Grid.RowSpan="3"
                              Grid.ColumnSpan="2"
                              Canvas.ZIndex="3" />
+        <puregram:PuregramGateOverlay x:Name="PuregramGate"
+                                      Visibility="Collapsed"
+                                      Grid.RowSpan="5"
+                                      Grid.ColumnSpan="2"
+                                      Canvas.ZIndex="100" />
     </Grid>
 </controls:UserControlEx>

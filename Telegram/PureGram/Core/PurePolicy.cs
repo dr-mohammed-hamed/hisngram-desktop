@@ -35,5 +35,11 @@ namespace Telegram.PureGram.Core
         /// gate and every user interface entry point.
         /// </summary>
         public static bool IsStoriesBlocked { get; set; } = true;
+
+        /// <summary>
+        /// When true, all Telegram Mini Apps (WebApps) and games are completely intercepted
+        /// and suppressed to prevent unmonitored browser surfaces, games, and gambling vectors.
+        /// </summary>
+        public static bool IsMiniAppsBlocked { get; set; } = true;
     }
 }

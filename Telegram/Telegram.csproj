@@ -1,4 +1,4 @@
-<?xml version="1.0" encoding="utf-8"?>
+﻿<?xml version="1.0" encoding="utf-8"?>
 <Project ToolsVersion="14.0" DefaultTargets="Build" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
   <Import Project="$(MSBuildExtensionsPath)\$(MSBuildToolsVersion)\Microsoft.Common.props" Condition="Exists('$(MSBuildExtensionsPath)\$(MSBuildToolsVersion)\Microsoft.Common.props')" />
   <PropertyGroup>
@@ -2006,6 +2006,28 @@
     <Compile Include="PureGram\Cloud\ChannelRule.cs" />
     <Compile Include="PureGram\Cloud\PureIdNormalizer.cs" />
     <Compile Include="PureGram\Cloud\PureCloudClient.cs" />
+    <Compile Include="PureGram\Config\PuregramConstants.cs" />
+    <Compile Include="PureGram\Config\PuregramConfig.cs" />
+    <Compile Include="PureGram\Models\ChannelStatus.cs" />
+    <Compile Include="PureGram\Models\ChannelScanResult.cs" />
+    <Compile Include="PureGram\Models\GateVerdict.cs" />
+    <Compile Include="PureGram\Models\PuregramVerdictChangedEvent.cs" />
+    <Compile Include="PureGram\Guard\PuregramFileOriginTracker.cs" />
+    <Compile Include="PureGram\Guard\PuregramStreamInterceptor.cs" />
+    <Compile Include="PureGram\Guard\PuregramSearchGate.cs" />
+    <Compile Include="PureGram\Models\AIHarvestContext.cs" />
+    <Compile Include="PureGram\AI\AIChannelFetcher.cs" />
+    <Compile Include="PureGram\AI\AIBotFetcher.cs" />
+    <Compile Include="PureGram\AI\AIChannelAnalyzer.cs" />
+    <Compile Include="PureGram\UI\PuregramGateOverlay.xaml.cs">
+      <DependentUpon>PuregramGateOverlay.xaml</DependentUpon>
+    </Compile>
+    <Compile Include="PureGram\Guard\TelegramNativeGuardHelper.cs" />
+    <Compile Include="PureGram\Guard\ContentGuardManager.cs" />
+    <Compile Include="PureGram\Guard\ChannelAccessGate.cs" />
+    <Compile Include="PureGram\Cloud\SharedCloudHttp.cs" />
+    <Compile Include="PureGram\Cloud\CloudflareDriver.cs" />
+    <Compile Include="PureGram\Cloud\SupabaseDriver.cs" />
     <Compile Include="Services\Session.cs" />
     <Compile Include="Services\SettingsService.cs" />
     <Compile Include="Services\AppSettings.cs" />
@@ -3053,6 +3075,10 @@
       <Generator>MSBuild:Compile</Generator>
       <SubType>Designer</SubType>
     </ApplicationDefinition>
+    <Page Include="PureGram\UI\PuregramGateOverlay.xaml">
+      <SubType>Designer</SubType>
+      <Generator>MSBuild:Compile</Generator>
+    </Page>
     <Page Include="Charts\ChartHeaderView.xaml">
       <SubType>Designer</SubType>
       <Generator>MSBuild:Compile</Generator>

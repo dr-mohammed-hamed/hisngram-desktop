@@ -43,6 +43,9 @@ using Telegram.ViewModels.Delegates;
 using Telegram.Views.Business;
 using Telegram.Views.Popups;
 using Telegram.Views.Settings;
+using Telegram.PureGram.Guard;
+using Telegram.PureGram.Models;
+using Telegram.PureGram.UI;
 using Telegram.Views.Stars.Popups;
 using Windows.ApplicationModel.DataTransfer;
 using Windows.Foundation;
@@ -725,6 +728,7 @@ namespace Telegram.Views
             _updateThemeTask?.TrySetResult(true);
 
             Bindings.Update();
+            UpdatePuregramGate();
         }
 
         public void DisableScreenCapture()
@@ -763,6 +767,7 @@ namespace Telegram.Views
             ViewModel.Initialized += OnInitialized;
             ViewModel.TextField = TextField;
             ViewModel.HistoryField = Messages;
+            UpdatePuregramGate();
             _composer.ViewModel = ViewModel;
             UpdateComposerChat();
             ViewModel.Sticker_Click = Stickers_ItemClick;
@@ -1294,6 +1299,8 @@ namespace Telegram.Views
             //Bindings.StopTracking();
             //Bindings.Update();
 
+            ContentGuardManager.Instance.OnVerdictChanged += OnPuregramVerdictChanged;
+            UpdatePuregramGate();
             ViewModel.NavigationService.Window.Activated += Window_Activated;
             ViewModel.NavigationService.Window.VisibilityChanged += Window_VisibilityChanged;
 
@@ -1312,6 +1319,7 @@ namespace Telegram.Views
 
             ViewModel.NavigationService.Window.EnableScreenCapture(GetHashCode());
 
+            ContentGuardManager.Instance.OnVerdictChanged -= OnPuregramVerdictChanged;
             ViewModel.NavigationService.Window.Activated -= Window_Activated;
             ViewModel.NavigationService.Window.VisibilityChanged -= Window_VisibilityChanged;
 
@@ -8576,6 +8584,39 @@ namespace Telegram.Views
             ViewModel.SendRichMessage();
         }
 
+        #region PureGram Gate & Live-Eject
+
+        private void OnPuregramVerdictChanged(long canonicalId, ChannelStatus status)
+        {
+            this.BeginOnUIThread(() =>
+            {
+                if (ViewModel?.Chat == null)
+                {
+                    return;
+                }
+
+                var currentCanonicalId = ChannelAccessGate.CanonicalIdForChat(ViewModel.Chat, ViewModel.ClientService);
+                if (currentCanonicalId == canonicalId)
+                {
+                    UpdatePuregramGate();
+                }
+            });
+        }
+
+        private void UpdatePuregramGate()
+        {
+            if (ViewModel?.Chat == null)
+            {
+                PuregramGate.Visibility = Visibility.Collapsed;
+                return;
+            }
+
+            var verdict = ChannelAccessGate.Decide(ViewModel.Chat, ViewModel.ClientService);
+            PuregramGate.UpdateVerdict(verdict, ViewModel.ClientService, ViewModel.NavigationService, ViewModel.Chat);
+        }
+
+        #endregion
+
         private void ButtonClear_Click(object sender, RoutedEventArgs e)
         {
             ViewModel.DeleteDraft();
@@ -8627,5 +8668,7 @@ namespace Telegram.Views
     public interface IAutomationNameProvider
     {
         string GetAutomationName();
+
+
     }
 }

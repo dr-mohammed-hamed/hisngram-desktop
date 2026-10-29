@@ -19,6 +19,7 @@ using Telegram.Td.Api;
 using Telegram.ViewModels;
 using Windows.Storage;
 using Telegram.PureGram.Gates;
+using Telegram.PureGram.Guard;
 
 namespace Telegram.Services
 {
@@ -1196,12 +1197,22 @@ namespace Telegram.Services
 
         public void DownloadFile(int fileId, int priority, long offset = 0, long limit = 0, bool synchronous = false)
         {
+            if (PuregramFileOriginTracker.IsFileBlocked(fileId, out _))
+            {
+                return;
+            }
+
             TrackExplicitDownload(fileId);
             Send(new DownloadFile(fileId, priority, offset, limit, synchronous));
         }
 
         public async Task<File> DownloadFileAsync(File file, int priority, long offset = 0, long limit = 0)
         {
+            if (file != null && PuregramFileOriginTracker.IsFileBlocked(file.Id, out _))
+            {
+                return file;
+            }
+
             TrackExplicitDownload(file.Id);
 
             var response = await SendAsync(new DownloadFile(file.Id, priority, offset, limit, true));
@@ -3609,6 +3620,8 @@ namespace Telegram.Services
 
         public void OnResult(Object update)
         {
+            PuregramStreamInterceptor.InterceptInboundUpdate(this, update);
+
             switch (update)
             {
                 case UpdateChatPosition updateChatPosition:

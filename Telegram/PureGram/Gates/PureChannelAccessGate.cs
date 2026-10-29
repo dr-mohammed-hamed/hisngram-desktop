@@ -15,9 +15,11 @@ using Telegram.Controls.Media;
 using Telegram.Navigation.Services;
 using Telegram.PureGram.Cloud;
 using Telegram.PureGram.Controls;
-using Telegram.Services;
 using Telegram.PureGram.Core;
+using Telegram.PureGram.Guard;
+using Telegram.PureGram.Models;
 using Telegram.PureGram.Resources;
+using Telegram.Services;
 using Telegram.Td.Api;
 
 namespace Telegram.PureGram.Gates
@@ -86,6 +88,7 @@ namespace Telegram.PureGram.Gates
             if (fileId != 0)
             {
                 _restrictedFileIds[fileId] = chatId;
+                PuregramFileOriginTracker.RegisterFile(fileId, chatId);
             }
         }
 
@@ -110,7 +113,7 @@ namespace Telegram.PureGram.Gates
         /// </summary>
         public static bool IsFileRestricted(int fileId)
         {
-            return fileId != 0 && _restrictedFileIds.ContainsKey(fileId);
+            return fileId != 0 && (_restrictedFileIds.ContainsKey(fileId) || PuregramFileOriginTracker.IsFileBlocked(fileId, out _));
         }
 
         /// <summary>
@@ -199,7 +202,26 @@ namespace Telegram.PureGram.Gates
                 return GateDecision.Allowed;
             }
 
-            // Query in-memory O(1) rule store
+            // Query ContentGuardManager RAM Cache first
+            var guardStatus = ContentGuardManager.Instance.Decide(chatId, username);
+            if (guardStatus == ChannelStatus.ALLOWED)
+            {
+                return GateDecision.Allowed;
+            }
+            if (guardStatus == ChannelStatus.BLOCKED)
+            {
+                return GateDecision.BlockedExplicit;
+            }
+            if (guardStatus == ChannelStatus.SYNCING)
+            {
+                return GateDecision.Syncing;
+            }
+            if (guardStatus == ChannelStatus.REVIEW)
+            {
+                return GateDecision.LockedUnscanned;
+            }
+
+            // Query legacy in-memory O(1) rule store
             if (PureCloudClient.Instance.TryGetRule(chatId, username, out var rule))
             {
                 if (rule.IsAllowed)
@@ -277,6 +299,12 @@ namespace Telegram.PureGram.Gates
         /// </summary>
         public static string GetBanReason(long chatId, string? username = null)
         {
+            var verdict = ContentGuardManager.Instance.GetVerdict(chatId, username);
+            if (!string.IsNullOrWhiteSpace(verdict.Reason))
+            {
+                return verdict.Reason;
+            }
+
             if (PureCloudClient.Instance.TryGetRule(chatId, username, out var rule))
             {
                 return rule.BanReason ?? string.Empty;
@@ -430,8 +458,11 @@ namespace Telegram.PureGram.Gates
 
             if (function is GetChatHistory getChatHistory && !IsChatAllowed(getChatHistory.ChatId))
             {
-                result = new Messages(0, Array.Empty<Message>());
-                return true;
+                if (!ContentGuardManager.Instance.IsBypassModeForChannel(getChatHistory.ChatId))
+                {
+                    result = new Messages(0, Array.Empty<Message>());
+                    return true;
+                }
             }
 
             if (function is GetMessages getMessages && !IsChatAllowed(getMessages.ChatId))
