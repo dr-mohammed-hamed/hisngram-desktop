@@ -339,7 +339,8 @@ namespace Telegram.Services
                 }
             }
 
-            var file = await ApplicationData.Current.LocalFolder.CreateFileAsync("themes\\" + fileName.TextValue + ".unigram-theme", CreationCollisionOption.GenerateUniqueName);
+            var safeName = !string.IsNullOrWhiteSpace(fileName?.TextValue) ? fileName.TextValue : "custom_theme";
+            var file = await ApplicationData.Current.LocalFolder.CreateFileAsync("themes\\" + safeName + ".puregram-theme", CreationCollisionOption.GenerateUniqueName);
             await SerializeAsync(file, preparing);
 
             preparing.Path = file.Path;

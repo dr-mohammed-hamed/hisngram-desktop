@@ -551,6 +551,14 @@
                               Offset="1" />
             </LinearGradientBrush>
 
+
+            <LinearGradientBrush x:Key="PureGramLogoGradientBrush"
+                                 StartPoint="0,0"
+                                 EndPoint="1,1">
+                <GradientStop Color="#29C3FF" Offset="0" />
+                <GradientStop Color="#2052CB" Offset="1" />
+            </LinearGradientBrush>
+
             <ResourceDictionary.MergedDictionaries>
                 <common:Theme />
                 <ResourceDictionary Source="ms-appx:///Themes/CommonStyles.xaml" />

@@ -1,4 +1,4 @@
-﻿//
+//
 // Copyright Fela Ameghino 2015-2023
 //
 // Distributed under the GNU General Public License v3.0. (See accompanying
@@ -15,9 +15,9 @@ namespace Telegram.Stub
     static class Program
     {
 #if DEBUG
-        const string MUTEX_NAME = "TelegramBridgeMutexV2";
+        const string MUTEX_NAME = "PureGramBridgeMutexV2Debug";
 #else
-        const string MUTEX_NAME = "UnigramBridgeMutexV2";
+        const string MUTEX_NAME = "PureGramBridgeMutexV2";
 #endif
 
         private static readonly Mutex _mutex = new Mutex(true, MUTEX_NAME);
@@ -40,7 +40,7 @@ namespace Telegram.Stub
 
                 // The three icons are resources of this executable, addressed by the id
                 // NotifyIconIcon carries. The app resolves the same names to files instead.
-                _context = new NotifyIcon(ResolveIcon, "Unigram");
+                _context = new NotifyIcon(ResolveIcon, "PureGram");
                 _mutex.ReleaseMutex();
             }
         }

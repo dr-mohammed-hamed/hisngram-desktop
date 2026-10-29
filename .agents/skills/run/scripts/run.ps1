@@ -6,20 +6,26 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
-$appPackageFamily = "38833FF26BA1D.UnigramExperimental_g9c9v27vpyspw"
+$pkg = Get-AppxPackage *PureGram* -ErrorAction SilentlyContinue | Select-Object -First 1
+if ($pkg) {
+    $appPackageFamily = $pkg.PackageFamilyName
+} else {
+    $pkg = Get-AppxPackage *Unigram* -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ($pkg) {
+        $appPackageFamily = $pkg.PackageFamilyName
+    } else {
+        $appPackageFamily = "38833FF26BA1D.PureGramExperimental_g9c9v27vpyspw"
+    }
+}
 $appId = "App"
 
 Write-Host "==========================================" -ForegroundColor Cyan
 Write-Host "PureGram Fast Inner-Loop Run" -ForegroundColor Cyan
 Write-Host "==========================================" -ForegroundColor Cyan
 
-# 1. Terminate running instance if any
-$running = Get-Process -Name "Telegram" -ErrorAction SilentlyContinue
-if ($running) {
-    Write-Host "Stopping existing Telegram process (PID: $($running.Id))..." -ForegroundColor Yellow
-    Stop-Process -Name "Telegram" -Force -ErrorAction SilentlyContinue
-    Start-Sleep -Milliseconds 800
-}
+# 1. Terminate running instances (both main app and notification stub)
+cmd.exe /c "taskkill /F /IM Telegram.exe /IM Telegram.Stub.exe 2>nul" | Out-Null
+Start-Sleep -Milliseconds 1500
 
 # 2. Incremental Build (if not skipped)
 if (-not $SkipBuild) {
@@ -66,14 +72,69 @@ if (Test-Path "$sourceDir\Core\Telegram.exe") {
     Copy-Item "Telegram.Msix\obj\$Platform\$Configuration\PackageLayout\Telegram.exe" "$targetDir\Telegram.exe" -Force
 }
 
-# Managed entrypoint (17MB app binary)
-if (Test-Path "$sourceDir\Telegram.exe") {
-    Copy-Item "$sourceDir\Telegram.exe" "$targetDir\entrypoint\Telegram.exe" -Force
+function Copy-FileSafe($src, $dst) {
+    if (Test-Path $src) {
+        try {
+            Copy-Item $src $dst -Force -ErrorAction Stop
+        } catch {
+            Write-Host "Notice: $dst was in use by Windows; preserved." -ForegroundColor Gray
+        }
+    }
 }
 
+# Managed entrypoint (17MB app binary)
+Copy-FileSafe "$sourceDir\Telegram.exe" "$targetDir\entrypoint\Telegram.exe"
+
 # Resources PRI
-if (Test-Path "$sourceDir\resources.pri") {
-    Copy-Item "$sourceDir\resources.pri" "$targetDir\resources.pri" -Force
+Copy-FileSafe "$sourceDir\resources.pri" "$targetDir\resources.pri"
+
+# Telegram.Stub background notification runner
+$stubCs = "Telegram.Stub\Program.cs"
+$stubRes = "Telegram.Stub\Resources.res"
+$stubSource = "Telegram.Stub\bin\Debug\net10.0-windows10.0.18362.0\win-x64\publish\Telegram.Stub.exe"
+$needsStubRebuild = (-not (Test-Path $stubSource)) `
+    -or ((Test-Path $stubCs) -and ((Get-Item $stubCs).LastWriteTime -gt (Get-Item $stubSource).LastWriteTime)) `
+    -or ((Test-Path $stubRes) -and ((Get-Item $stubRes).LastWriteTime -gt (Get-Item $stubSource).LastWriteTime))
+
+if ($needsStubRebuild) {
+    Write-Host "Rebuilding Telegram.Stub..." -ForegroundColor Cyan
+    cmd.exe /c "dotnet publish Telegram.Stub\Telegram.Stub.csproj -c Debug -r win-x64 -v:q" | Out-Null
+}
+if (Test-Path $stubSource) {
+    if (-not (Test-Path "$targetDir\Telegram.Stub")) {
+        New-Item -ItemType Directory -Path "$targetDir\Telegram.Stub" -Force | Out-Null
+    }
+    Copy-Item $stubSource "$targetDir\Telegram.Stub\Telegram.Stub.exe" -Force
+}
+
+# Assets Logos and Tray
+if (Test-Path "Telegram\Assets\Logos") {
+    if (-not (Test-Path "$targetDir\Assets\Logos")) {
+        New-Item -ItemType Directory -Path "$targetDir\Assets\Logos" -Force | Out-Null
+    }
+    Copy-Item "Telegram\Assets\Logos\*" "$targetDir\Assets\Logos\" -Force
+}
+if (Test-Path "Telegram\Assets\Tray") {
+    if (-not (Test-Path "$targetDir\Assets\Tray")) {
+        New-Item -ItemType Directory -Path "$targetDir\Assets\Tray" -Force | Out-Null
+    }
+    Copy-Item "Telegram\Assets\Tray\*" "$targetDir\Assets\Tray\" -Force
+
+    if (-not (Test-Path "$targetDir\entrypoint\Assets\Tray")) {
+        New-Item -ItemType Directory -Path "$targetDir\entrypoint\Assets\Tray" -Force | Out-Null
+    }
+    Copy-Item "Telegram\Assets\Tray\*" "$targetDir\entrypoint\Assets\Tray\" -Force
+}
+if (Test-Path "Telegram\Assets\PureGram") {
+    if (-not (Test-Path "$targetDir\Assets\PureGram")) {
+        New-Item -ItemType Directory -Path "$targetDir\Assets\PureGram" -Force | Out-Null
+    }
+    Copy-Item "Telegram\Assets\PureGram\*" "$targetDir\Assets\PureGram\" -Force
+
+    if (-not (Test-Path "$targetDir\entrypoint\Assets\PureGram")) {
+        New-Item -ItemType Directory -Path "$targetDir\entrypoint\Assets\PureGram" -Force | Out-Null
+    }
+    Copy-Item "Telegram\Assets\PureGram\*" "$targetDir\entrypoint\Assets\PureGram\" -Force
 }
 
 # 4. Launch Application

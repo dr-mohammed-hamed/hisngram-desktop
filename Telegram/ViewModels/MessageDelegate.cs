@@ -39,6 +39,7 @@ namespace Telegram.ViewModels
     public partial class MessageDelegate : ViewModelBase, IMessageDelegate
     {
         private readonly ViewModelBase _viewModel;
+        private readonly ConcurrentDictionary<int, byte> _openingFiles = new();
 
         protected static readonly ConcurrentDictionary<long, Dictionary<long, ChatMemberTag>> _admins = new();
 
@@ -182,33 +183,93 @@ namespace Telegram.ViewModels
 
         public async void OpenFile(File file)
         {
-            if (file.Local.Path.EndsWith(".unigram-theme", StringComparison.OrdinalIgnoreCase))
+            if (file == null || file.Id == 0)
             {
-                var storageFile = await ClientService.GetPermanentFileAsync(file);
-                if (storageFile != null)
+                return;
+            }
+
+            if (PureChannelAccessGate.IsFileRestricted(file.Id))
+            {
+                return;
+            }
+
+            var chat = Chat;
+            if (chat != null && !PureChannelAccessGate.IsChatAllowed(chat))
+            {
+                PureChannelAccessGate.RegisterRestrictedFile(file.Id, chat.Id);
+                return;
+            }
+
+            var path = file?.Local?.Path;
+            if (string.IsNullOrEmpty(path))
+            {
+                return;
+            }
+
+            var isTheme = path.EndsWith(".puregram-theme", StringComparison.OrdinalIgnoreCase) || path.EndsWith(".unigram-theme", StringComparison.OrdinalIgnoreCase);
+            var isMarkdown = path.EndsWith(".md", StringComparison.OrdinalIgnoreCase);
+
+            if (isTheme || isMarkdown)
+            {
+                if (!_openingFiles.TryAdd(file.Id, 0))
                 {
-                    var theme = await ThemeCustomInfo.FromFileAsync(ClientService, storageFile);
-                    if (theme != null)
+                    return;
+                }
+
+                try
+                {
+                    if (isTheme)
                     {
-                        _viewModel.NavigationService.ShowPopup(new ThemePreviewPopup(ClientService, storageFile, theme));
+                        var storageFile = await ClientService.GetPermanentFileAsync(file);
+                        if (storageFile != null)
+                        {
+                            var theme = await ThemeCustomInfo.FromFileAsync(ClientService, storageFile);
+                            if (theme != null)
+                            {
+                                BeginOnUIThread(() =>
+                                {
+                                    NavigationService?.ShowPopup(new ThemePreviewPopup(ClientService, storageFile, theme));
+                                });
+                                return;
+                            }
+                        }
                         return;
                     }
+                    else if (isMarkdown)
+                    {
+                        var instantView = await ParseMarkdown(file);
+                        if (instantView != null)
+                        {
+                            BeginOnUIThread(() =>
+                            {
+                                NavigationService?.NavigateToInstant(instantView, "tg://" + System.IO.Path.GetFileName(path));
+                            });
+                            return;
+                        }
+                    }
                 }
-            }
-            else if (file.Local.Path.EndsWith(".md", StringComparison.OrdinalIgnoreCase))
-            {
-                var instantView = await ParseMarkdown(file);
-                if (instantView != null)
+                catch (Exception ex)
                 {
-                    _viewModel.NavigationService.NavigateToInstant(instantView, "tg://" + System.IO.Path.GetFileName(file.Local.Path));
+                    Telegram.Logger.Exception(ex);
                     return;
+                }
+                finally
+                {
+                    _openingFiles.TryRemove(file.Id, out _);
                 }
             }
 
-            var service = ClientService.Session.Resolve<IStorageService>();
-            if (service != null)
+            try
             {
-                _ = service.OpenFileAsync(file);
+                var service = ClientService?.Session?.Resolve<IStorageService>();
+                if (service != null)
+                {
+                    _ = service.OpenFileAsync(file);
+                }
+            }
+            catch (Exception ex)
+            {
+                Telegram.Logger.Exception(ex);
             }
         }
 
@@ -217,6 +278,11 @@ namespace Telegram.ViewModels
             try
             {
                 var storage = await ClientService.GetFileAsync(file);
+                if (storage == null)
+                {
+                    return null;
+                }
+
                 var text = await FileIO.ReadTextAsync(storage);
 
                 var blocks = MarkdownToInstantView.Parse(text);
@@ -225,9 +291,9 @@ namespace Telegram.ViewModels
                     return new WebPageInstantView(blocks, 0, 2, false, true, null);
                 }
             }
-            catch
+            catch (Exception ex)
             {
-
+                Telegram.Logger.Exception(ex);
             }
 
             return null;

@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <StoreAssociation xmlns="http://schemas.microsoft.com/appx/2010/storeassociation">
   <Publisher>CN=D89C87B4-2758-402A-8F40-3571D00882AB</Publisher>
-  <PublisherDisplayName>Unigram, Inc.</PublisherDisplayName>
+  <PublisherDisplayName>PureGram</PublisherDisplayName>
   <DeveloperAccountType>MSA</DeveloperAccountType>
   <GeneratePackageHash>http://www.w3.org/2001/04/xmlenc#sha256</GeneratePackageHash>
   <SupportedLocales>
@@ -361,6 +361,9 @@
   <ProductReservedInfo>
     <MainPackageIdentityName>38833FF26BA1D.UnigramPreview</MainPackageIdentityName>
     <ReservedNames>
+      <ReservedName>PureGram</ReservedName>
+      <ReservedName>PureGram Experimental</ReservedName>
+      <ReservedName>PureGram Preview</ReservedName>
       <ReservedName>Unigram Experimental</ReservedName>
       <ReservedName>Unigram Preview</ReservedName>
       <ReservedName>Unigram (Alpha)</ReservedName>

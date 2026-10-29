@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="AppName">Telegram</string>
+    <string name="AppName">PureGram</string>
 
     <string name="LanguageName">English</string>
 
@@ -1126,7 +1126,7 @@
     <string name="SendingVideoStatus">sending a video...</string>
 
     <string name="SendingFile">sending a file...</string>
-    <string name="GotAQuestion">Have a question\nabout Telegram?</string>
+    <string name="GotAQuestion">Have a question\nabout PureGram?</string>
 
     <string name="ChatLocation">Location</string>
     <string name="ChatDocument">File</string>
@@ -2046,7 +2046,7 @@
 
 
 
-    <string name="CreateNewThemeAlert">You can create your own theme by changing colors within the app.\n\nYou can always switch back to the default Telegram theme here.</string>
+    <string name="CreateNewThemeAlert">You can create your own theme by changing colors within the app.\n\nYou can always switch back to the default PureGram theme here.</string>
 
 
 
@@ -2249,7 +2249,7 @@
     <string name="LanguageUnknownTitle">Insufficient data</string>
 
     <string name="LanguageSame">You are already using this language pack (**{0}**). You can change your language at any time in Settings.</string>
-    <string name="LanguageUnknownCustomAlert">Unfortunately, this custom language pack (**{0}**) doesn\'t contain data for Unigram.</string>
+    <string name="LanguageUnknownCustomAlert">Unfortunately, this custom language pack (**{0}**) doesn\'t contain data for PureGram.</string>
     <string name="AskAQuestionInfo">Please note that Telegram Support is done by volunteers. We try to respond as quickly as possible, but it may take a while.\n\nPlease take a look at the &lt;a href=\"https://telegram.org/faq#general-questions\"&gt;Telegram FAQ&lt;/a&gt;: it has answers to most questions and important tips for &lt;a href=\"https://telegram.org/faq#troubleshooting\"&gt;troubleshooting&lt;/a&gt;.</string>
     <string name="AskButton">Ask a volunteer</string>
     <string name="TelegramFAQ">Telegram FAQ</string>
@@ -11121,9 +11121,9 @@
     <string name="ArchiveMoveToMainMenu">Move to Main Menu</string>
     <string name="ArchiveMoveToMainMenuInfo">Archive moved to the main menu\nRight click the archive button to return the Archive to your chat list.</string>
     <string name="AreTyping">are typing...</string>
-    <string name="AutoStart">Launch Unigram When System Starts</string>
+    <string name="AutoStart">Launch PureGram When System Starts</string>
     <string name="AutoStartDisabledByPolicyInfo">Starting with the system was disabled by your organization.\n\nPlease contact your administrator to change this.</string>
-    <string name="AutoStartDisabledInfo">Starting with the system was disabled in Windows Settings.\n\nPlease enable Unigram in the Startup Apps Settings.</string>
+    <string name="AutoStartDisabledInfo">Starting with the system was disabled in Windows Settings.\n\nPlease enable PureGram in the Startup Apps Settings.</string>
     <string name="AutoStartEnabledByPolicyInfo">Starting with the system was enabled by your organization.\n\nPlease contact your administrator to change this.</string>
     <string name="AutoStartMinized">Launch minimized</string>
     <string name="BizBotStatusAccess">bot has access to this chat</string>
@@ -11153,7 +11153,7 @@
     <string name="ClearSelection">Clear Selection</string>
     <string name="CloseFriendsHint">Only people from **{0}’s** Close Friends list can view this story</string>
     <string name="CloseFriendsHintSelf">Only people from your Close Friends list can view this story</string>
-    <string name="CloudUpdateInstallingText">A new version of Unigram is being installed...</string>
+    <string name="CloudUpdateInstallingText">A new version of PureGram is being installed...</string>
     <string name="CloudUpdateInstallingTitle">Please Wait...</string>
     <string name="ConnectWithIPv6">Try Connecting Through IPv6</string>
     <string name="CopyImage">Copy Image</string>
@@ -11225,16 +11225,16 @@
     <string name="NotificationExceptionsPreviewHide">Hide Preview</string>
     <string name="NotificationExceptionsPreviewShow">Show Preview</string>
     <string name="NotificationExceptionsSoundCustom">Sound: Custom</string>
-    <string name="NotifyIconExit">Quit Unigram</string>
-    <string name="NotifyIconOpen">Open Unigram</string>
+    <string name="NotifyIconExit">Quit PureGram</string>
+    <string name="NotifyIconOpen">Open PureGram</string>
     <string name="OpenImageUnsupported">Sorry, Telegram can\'t process that type of image.</string>
     <string name="OpenInNewWindow">Open in new window</string>
     <string name="OpenSupergroup">Open Supergroup</string>
     <string name="OpenTelegram">Open Telegram</string>
     <string name="OpenWith">Open With</string>
-    <string name="PermissionNoAudioCalls">Unigram needs microphone access so that you can have calls. Please enable it in Settings.</string>
-    <string name="PermissionNoAudioVideoCalls">Unigram needs microphone and camera access so that you can have video calls. Please enable it in Settings.</string>
-    <string name="PermissionNoVideoCalls">Unigram needs camera access so that you can have video calls. Please enable it in Settings.</string>
+    <string name="PermissionNoAudioCalls">PureGram needs microphone access so that you can have calls. Please enable it in Settings.</string>
+    <string name="PermissionNoAudioVideoCalls">PureGram needs microphone and camera access so that you can have video calls. Please enable it in Settings.</string>
+    <string name="PermissionNoVideoCalls">PureGram needs camera access so that you can have video calls. Please enable it in Settings.</string>
     <string name="PhotoOrVideo">Photo or Video</string>
     <string name="PlayerAudioMute">Mute</string>
     <string name="PlayerAudioUnmute">Unmute</string>
@@ -11640,7 +11640,7 @@
     <string name="NotificationPreviewName">Name</string>
     <string name="NotificationPreviewText">Text</string>
     <string name="NotificationPreviewReply">Reply</string>
-    <string name="NotificationPreviewAttribution">via Unigram</string>
+    <string name="NotificationPreviewAttribution">via PureGram</string>
 
     <string name="BlockUserAlert">Do you want to block **{0}** from messaging and calling you on Telegram?</string>
     <string name="BlockUserTitle">Block {0}</string>
@@ -12226,7 +12226,7 @@
     <string name="Gift2ProfileVisible3">This gift is visible on your profile. **Hide &gt;**</string>
     <string name="Gift2ChannelProfileVisible3">This gift is visible on your channel\'s profile. **Hide &gt;**</string>
     <string name="Gift2ChannelProfileInvisible3">This gift is hidden from visitors to your channel. **Show &gt;**</string>
-    <string name="AppDisplayName">Unigram</string>
+    <string name="AppDisplayName">PureGram</string>
     <string name="CreateGeneralTopicTitle">Choose topic name</string>
     <string name="ViewAnonymously">View\nAnonymously</string>
     <string name="EnableStealthModeAndOpenStory">Enable and open the story</string>
@@ -13930,9 +13930,9 @@
     <string name="CommunityServiceMessageBotYouRemoved">**You** removed this bot from the community</string>
     <string name="CommunityServiceMessageBotRemovedUnknown">This bot was removed from the community</string>
 
-    <string name="UnsupportedBlockMessage">Update Telegram to view this part of the message</string>
+    <string name="UnsupportedBlockMessage">Update PureGram to view this part of the message</string>
     <string name="UnsupportedBlockTitle">Unsupported Block</string>
-    <string name="UnsupportedMessageMessage">Update Telegram to view this message</string>
+    <string name="UnsupportedMessageMessage">Update PureGram to view this message</string>
     <string name="UnsupportedMessageTitle">Unsupported Message</string>
 
 
@@ -13975,7 +13975,7 @@
     <string name="FilterChatRemovedFrom">**{0}** removed from **{1}**.</string>
     <string name="FilterUserAddedToExisting">**{0}** added to **{1}**.</string>
     <string name="FilterUserRemovedFrom">**{0}** removed from **{1}**.</string>
-    <string name="PasscodeWindowsHello">Telegram wants to unlock with Windows Hello.</string>
+    <string name="PasscodeWindowsHello">PureGram wants to unlock with Windows Hello.</string>
 
     <string name="AccDescrForwardOptions">More forward options</string>
     <string name="AccDescrQuizCorrectAnswer">Correct answer</string>
@@ -14087,10 +14087,10 @@
     <string name="ShortcutCommandMediaPrevious">Previous Track</string>
     <string name="ShortcutCommandMediaNext">Next Track</string>
     <string name="ShortcutCommandMediaStop">Close Media Player</string>
-    <string name="ShortcutCommandLock">Lock Telegram</string>
+    <string name="ShortcutCommandLock">Lock PureGram</string>
     <string name="ShortcutCommandMinimize">Minimize Window</string>
     <string name="ShortcutCommandClose">Close Window</string>
-    <string name="ShortcutCommandQuit">Quit Telegram</string>
+    <string name="ShortcutCommandQuit">Quit PureGram</string>
 
     <string name="ShortcutCommandChatPrevious">Previous Chat</string>
     <string name="ShortcutCommandChatNext">Next Chat</string>

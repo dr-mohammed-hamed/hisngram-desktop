@@ -23,7 +23,7 @@ namespace Telegram.Controls
         {
             DefaultStyleKey = typeof(VersionLabel);
 
-            Content = "Unigram " + GetVersion();
+            Content = "PureGram " + GetVersion();
 
             Click += OnClick;
             ContextRequested += OnContextRequested;

@@ -48,25 +48,25 @@ if ($config -ne "RELEASE") {
 
 $h = @{}
 $h["DEBUG"] = @{
-    Name = "38833FF26BA1D.UnigramExperimental";
+    Name = "38833FF26BA1D.PureGramExperimental";
     Publisher = "CN=D89C87B4-2758-402A-8F40-3571D00882AB";
-    DisplayName = "Unigram Experimental";
-    PublisherDisplayName = "Unigram, Inc.";
-    AppName = "Telegram"
+    DisplayName = "PureGram";
+    PublisherDisplayName = "PureGram";
+    AppName = "PureGram"
 }
 $h["RELEASE"] = @{
-    Name = "38833FF26BA1D.UnigramPreview";
+    Name = "38833FF26BA1D.PureGramPreview";
     Publisher = "CN=D89C87B4-2758-402A-8F40-3571D00882AB";
-    DisplayName = ("Unigram{0}Telegram for Windows" -f [char]0x2014);
-    PublisherDisplayName = "Unigram, Inc.";
-    AppName = "Unigram"
+    DisplayName = ("PureGram{0}Telegram for Windows" -f [char]0x2014);
+    PublisherDisplayName = "PureGram";
+    AppName = "PureGram"
 }
 $h["DIRECT"] = @{
     Name = "TelegramFZ-LLC.Windows";
     Publisher = 'CN=Telegram FZ-LLC, O=Telegram FZ-LLC, L=Dubai, C=AE, SERIALNUMBER=94349, OID.2.5.4.15=Private Organization, OID.1.3.6.1.4.1.311.60.2.1.2=Dubai, OID.1.3.6.1.4.1.311.60.2.1.3=AE';
-    DisplayName = ("Unigram{0}Telegram for Windows" -f [char]0x2014);
+    DisplayName = ("PureGram{0}Telegram for Windows" -f [char]0x2014);
     PublisherDisplayName = "Telegram FZ-LLC";
-    AppName = "Unigram"
+    AppName = "PureGram"
 }
 
 $identity = $document.GetElementsByTagName("Identity")[0]

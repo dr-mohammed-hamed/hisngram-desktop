@@ -74,6 +74,7 @@ namespace Telegram.Views
         private bool _memorySettling;
 
         private bool _unloaded;
+        private WindowContext _subscribedWindowContext;
 
         private readonly ThemeShadowEx _navigationShadow;
 
@@ -1248,6 +1249,11 @@ namespace Telegram.Views
             var context = WindowContext.ForXamlRoot(XamlRoot);
             if (context != null)
             {
+                if (_subscribedWindowContext != null)
+                {
+                    _subscribedWindowContext.CharacterReceived -= OnCharacterReceived;
+                }
+                _subscribedWindowContext = context;
                 context.CharacterReceived += OnCharacterReceived;
             }
 
@@ -1287,11 +1293,18 @@ namespace Telegram.Views
             {
                 AppSettings.Diagnostics.IsLastErrorDiskFull = false;
 
-                // TODO: Missing translation
-                var confirm = await ViewModel.ShowPopupAsync("Unigram has previously failed to launch because the device storage was full.\r\n\r\nMake sure there's enough storage space available and press **OK** to continue.", "Disk storage is full", Strings.OK, Strings.StorageUsage);
-                if (confirm == ContentDialogResult.Secondary)
+                try
                 {
-                    MasterDetail.NavigationService.Navigate(typeof(SettingsStoragePage));
+                    // TODO: Missing translation
+                    var confirm = await ViewModel.ShowPopupAsync("PureGram has previously failed to launch because the device storage was full.\r\n\r\nMake sure there's enough storage space available and press **OK** to continue.", "Disk storage is full", Strings.OK, Strings.StorageUsage);
+                    if (confirm == ContentDialogResult.Secondary)
+                    {
+                        MasterDetail?.NavigationService?.Navigate(typeof(SettingsStoragePage));
+                    }
+                }
+                catch (Exception ex)
+                {
+                    Telegram.Logger.Exception(ex);
                 }
             }
         }
@@ -1356,10 +1369,11 @@ namespace Telegram.Views
 
         private void OnUnloaded(object sender, RoutedEventArgs e)
         {
-            var context = WindowContext.ForXamlRoot(this);
+            var context = _subscribedWindowContext ?? WindowContext.ForXamlRoot(this);
             if (context != null)
             {
                 context.CharacterReceived -= OnCharacterReceived;
+                _subscribedWindowContext = null;
             }
 
             Bindings.StopTracking();

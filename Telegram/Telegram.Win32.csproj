@@ -1,4 +1,4 @@
-﻿<!--
+<!--
   Sdk.props is imported by hand rather than through the Sdk attribute because three properties
   have to be set before it: the two output paths, so this project does not share obj\ and bin\
   with Telegram.csproj, and DefaultItemExcludes, because the default globs would otherwise
@@ -255,9 +255,9 @@
          has its own. So this is a fourth. -->
     <Win32Identity Condition="'$(Win32Identity)' == ''">Registered</Win32Identity>
     <Win32PackageIdentity Condition="'$(Win32Identity)' == 'Registered'">38833FF26BA1D.UnigramWin32</Win32PackageIdentity>
-    <Win32PackageDisplayName Condition="'$(Win32Identity)' == 'Registered'">Unigram Win32</Win32PackageDisplayName>
+    <Win32PackageDisplayName Condition="'$(Win32Identity)' == 'Registered'">PureGram Win32</Win32PackageDisplayName>
     <Win32PackageIdentity Condition="'$(Win32Identity)' == 'Bundle'">38833FF26BA1D.UnigramWin32Bundle</Win32PackageIdentity>
-    <Win32PackageDisplayName Condition="'$(Win32Identity)' == 'Bundle'">Unigram Win32 (Bundle)</Win32PackageDisplayName>
+    <Win32PackageDisplayName Condition="'$(Win32Identity)' == 'Bundle'">PureGram Win32 (Bundle)</Win32PackageDisplayName>
     <Win32AppxManifest>$(BaseIntermediateOutputPath)Package.Win32.appxmanifest</Win32AppxManifest>
     <!-- The one key in the repository, shared by every project that packages the app. -->
     <PackageCertificateKeyFile>..\Telegram_TemporaryKey.pfx</PackageCertificateKeyFile>
@@ -306,11 +306,17 @@
     <XmlPoke XmlInputPath="$(Win32AppxManifest)" Namespaces="$(Win32ManifestNamespaces)"
              Query="/f:Package/f:Applications/f:Application/f:Extensions/uap:Extension/uap:Protocol[@Name='tg']/@Name" Value="tg-win32" />
     <XmlPoke XmlInputPath="$(Win32AppxManifest)" Namespaces="$(Win32ManifestNamespaces)"
+             Query="/f:Package/f:Applications/f:Application/f:Extensions/uap:Extension/uap:Protocol[@Name='puregram']/@Name" Value="puregram-win32" />
+    <XmlPoke XmlInputPath="$(Win32AppxManifest)" Namespaces="$(Win32ManifestNamespaces)"
              Query="/f:Package/f:Applications/f:Application/f:Extensions/uap:Extension/uap:Protocol[@Name='tonsite']/@Name" Value="tonsite-win32" />
+    <XmlPoke XmlInputPath="$(Win32AppxManifest)" Namespaces="$(Win32ManifestNamespaces)"
+             Query="/f:Package/f:Applications/f:Application/f:Extensions/uap:Extension/uap:Protocol[@Name='tc']/@Name" Value="tc-win32" />
     <XmlPoke XmlInputPath="$(Win32AppxManifest)" Namespaces="$(Win32ManifestNamespaces)"
              Query="/f:Package/f:Applications/f:Application/f:Extensions/uap5:Extension/uap5:AppExecutionAlias/uap5:ExecutionAlias/@Alias" Value="TelegramWin32.exe" />
     <XmlPoke XmlInputPath="$(Win32AppxManifest)" Namespaces="$(Win32ManifestNamespaces)"
-             Query="/f:Package/f:Applications/f:Application/f:Extensions/uap:Extension/uap:FileTypeAssociation/uap:SupportedFileTypes/uap:FileType" Value=".unigram-theme-win32" />
+             Query="/f:Package/f:Applications/f:Application/f:Extensions/uap:Extension/uap:FileTypeAssociation/uap:SupportedFileTypes/uap:FileType[text()='.unigram-theme']" Value=".unigram-theme-win32" />
+    <XmlPoke XmlInputPath="$(Win32AppxManifest)" Namespaces="$(Win32ManifestNamespaces)"
+             Query="/f:Package/f:Applications/f:Application/f:Extensions/uap:Extension/uap:FileTypeAssociation/uap:SupportedFileTypes/uap:FileType[text()='.puregram-theme']" Value=".puregram-theme-win32" />
 
   </Target>
 

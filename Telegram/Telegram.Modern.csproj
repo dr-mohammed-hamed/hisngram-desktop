@@ -134,8 +134,8 @@
          targets are half-configured and fail on IntermediateExtension. -->
     <AppxPackage>true</AppxPackage>
     <EnableMsixTooling>true</EnableMsixTooling>
-    <ModernPackageIdentity>38833FF26BA1D.UnigramNet10</ModernPackageIdentity>
-    <ModernPackageDisplayName>Unigram .NET 10</ModernPackageDisplayName>
+    <ModernPackageIdentity>38833FF26BA1D.PureGramNet10</ModernPackageIdentity>
+    <ModernPackageDisplayName>PureGram .NET 10</ModernPackageDisplayName>
     <!-- BaseIntermediateOutputPath, not IntermediateOutputPath: the latter is still empty when
          this evaluates, which collapses the destination onto Package.appxmanifest itself and
          rewrites the source manifest in place. The guard below is there because that happened. -->

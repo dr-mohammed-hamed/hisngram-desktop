@@ -493,6 +493,7 @@ namespace Telegram.Common
                 && !url.StartsWith("tg:")
                 && !url.StartsWith("tonsite:")
                 && !url.StartsWith("tc:")
+                && !url.StartsWith("puregram:", StringComparison.OrdinalIgnoreCase)
                 && !url.StartsWith("ftp:")
                 && !url.StartsWith("mailto:"))
             {
@@ -504,6 +505,11 @@ namespace Telegram.Common
 
         public static bool IsTelegramUrl(Uri uri)
         {
+            if (uri == null || !uri.IsAbsoluteUri)
+            {
+                return false;
+            }
+
             var host = uri.Host;
 
             var splitHostName = uri.Host.Split('.');
@@ -523,27 +529,80 @@ namespace Telegram.Common
 
         public static bool IsTelegramScheme(Uri uri)
         {
+            if (uri == null || !uri.IsAbsoluteUri)
+            {
+                return false;
+            }
+
             return string.Equals(uri.Scheme, "tg", StringComparison.OrdinalIgnoreCase)
-                || string.Equals(uri.Scheme, "tc", StringComparison.OrdinalIgnoreCase);
+                || string.Equals(uri.Scheme, "tc", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(uri.Scheme, "puregram", StringComparison.OrdinalIgnoreCase);
         }
+
+        private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, byte> _openingUrls = new System.Collections.Concurrent.ConcurrentDictionary<string, byte>(StringComparer.OrdinalIgnoreCase);
 
         public static async void OpenTelegramUrl(IClientService clientService, INavigationService navigation, Uri uri, OpenUrlSource source = null)
         {
-            var url = uri.ToString();
-            if (url.Contains("telegra.ph"))
+            if (uri == null || !uri.IsAbsoluteUri || clientService == null || navigation == null)
             {
-                navigation.NavigateToInstant(url);
                 return;
             }
 
-            var response = await clientService.SendAsync(new GetInternalLinkType(url));
-            if (response is InternalLinkType internalLink)
+            var originalUrl = uri.OriginalString?.Trim();
+            if (string.IsNullOrWhiteSpace(originalUrl))
             {
-                OpenTelegramUrl(clientService, navigation, internalLink, source);
+                return;
             }
-            else
+
+            if (!_openingUrls.TryAdd(originalUrl, 0))
             {
-                OpenLoginUrl(clientService, navigation, url, await clientService.SendAsync(new GetExternalLinkInfo(url)));
+                return;
+            }
+
+            try
+            {
+                var url = originalUrl;
+                if (string.Equals(uri.Scheme, "puregram", StringComparison.OrdinalIgnoreCase))
+                {
+                    if (url.StartsWith("puregram:", StringComparison.OrdinalIgnoreCase))
+                    {
+                        url = "tg:" + url.Substring("puregram:".Length);
+                    }
+                    else
+                    {
+                        url = "tg://" + uri.Authority + uri.PathAndQuery;
+                    }
+                }
+
+                if (string.IsNullOrWhiteSpace(url) || string.Equals(url, "tg:", StringComparison.OrdinalIgnoreCase) || string.Equals(url, "tg://", StringComparison.OrdinalIgnoreCase))
+                {
+                    return;
+                }
+
+                if (url.Contains("telegra.ph"))
+                {
+                    navigation.NavigateToInstant(url);
+                    return;
+                }
+
+                var response = await clientService.SendAsync(new GetInternalLinkType(url));
+                if (response is InternalLinkType internalLink)
+                {
+                    OpenTelegramUrl(clientService, navigation, internalLink, source);
+                }
+                else
+                {
+                    var externalInfo = await clientService.SendAsync(new GetExternalLinkInfo(url));
+                    OpenLoginUrl(clientService, navigation, url, externalInfo);
+                }
+            }
+            catch (Exception ex)
+            {
+                Telegram.Logger.Exception(ex);
+            }
+            finally
+            {
+                _openingUrls.TryRemove(originalUrl, out _);
             }
         }
 
@@ -672,9 +731,17 @@ namespace Telegram.Common
                     NavigateToStickerSet(navigation, stickerSet.StickerSetName);
                     break;
                 case InternalLinkTypeStory story:
+                    if (Telegram.PureGram.Core.PurePolicy.IsStoriesBlocked)
+                    {
+                        return;
+                    }
                     NavigateToStory(clientService, navigation, story.StoryPosterUsername, story.StoryId);
                     break;
                 case InternalLinkTypeLiveStory liveStory:
+                    if (Telegram.PureGram.Core.PurePolicy.IsStoriesBlocked)
+                    {
+                        return;
+                    }
                     NavigateToLiveStory(clientService, navigation, liveStory.StoryPosterUsername);
                     break;
                 case InternalLinkTypeTonConnect tonConnect:

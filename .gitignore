@@ -306,3 +306,6 @@ _Pvt_Extensions
 /tdlib_pkg/
 /tdlib_win_x64/
 /graphify-out/
+
+# Local asset backup folders
+*_Backup_*/
