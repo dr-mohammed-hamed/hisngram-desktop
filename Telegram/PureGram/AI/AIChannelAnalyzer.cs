@@ -112,7 +112,15 @@ namespace Telegram.PureGram.AI
             }
             catch (OperationCanceledException)
             {
-                throw;
+                var cancelReason = ct.IsCancellationRequested
+                    ? "تم إلغاء عملية الفحص من قبل المستخدم."
+                    : "انتهت مهلة الاتصال بخادم الفحص (Timeout).";
+                ContentGuardManager.Instance.ApplyVerdict(canonicalId, ChannelStatus.REVIEW, cancelReason, 0, username, persist: false);
+                if (ct.IsCancellationRequested)
+                {
+                    throw;
+                }
+                return ChannelScanResult.CreateError(cancelReason);
             }
             catch (Exception ex)
             {

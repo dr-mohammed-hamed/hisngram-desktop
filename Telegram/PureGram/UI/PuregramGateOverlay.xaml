@@ -12,6 +12,7 @@
 
     <Grid HorizontalAlignment="Stretch"
           VerticalAlignment="Stretch"
+          Background="{ThemeResource ApplicationPageBackgroundThemeBrush}"
           Padding="24">
 
         <StackPanel HorizontalAlignment="Center"
@@ -54,7 +55,7 @@
 
             <TextBlock x:Name="DescriptionBlock"
                        Style="{StaticResource BodyTextBlockStyle}"
-                       Foreground="{ThemeResource SystemControlSecondaryLabelTextBrush}"
+                       Foreground="{ThemeResource SystemControlDescriptionTextForegroundBrush}"
                        TextAlignment="Center"
                        TextWrapping="Wrap"
                        Margin="0,0,0,28" />

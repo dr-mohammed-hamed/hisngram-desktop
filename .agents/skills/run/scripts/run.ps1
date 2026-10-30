@@ -77,7 +77,16 @@ function Copy-FileSafe($src, $dst) {
         try {
             Copy-Item $src $dst -Force -ErrorAction Stop
         } catch {
-            Write-Host "Notice: $dst was in use by Windows; preserved." -ForegroundColor Gray
+            $tempDst = "$dst.old"
+            try {
+                if (Test-Path $tempDst) { Remove-Item $tempDst -Force -ErrorAction SilentlyContinue }
+                Move-Item $dst $tempDst -Force -ErrorAction Stop
+                Copy-Item $src $dst -Force -ErrorAction Stop
+                Remove-Item $tempDst -Force -ErrorAction SilentlyContinue
+                Write-Host "Replaced locked file $dst via temporary move." -ForegroundColor Yellow
+            } catch {
+                Write-Host "Notice: $dst was in use by Windows; preserved." -ForegroundColor Gray
+            }
         }
     }
 }
@@ -85,8 +94,25 @@ function Copy-FileSafe($src, $dst) {
 # Managed entrypoint (17MB app binary)
 Copy-FileSafe "$sourceDir\Telegram.exe" "$targetDir\entrypoint\Telegram.exe"
 
-# Resources PRI
+# Resources PRI & XAML Root XML
 Copy-FileSafe "$sourceDir\resources.pri" "$targetDir\resources.pri"
+Copy-FileSafe "$sourceDir\Telegram.xr.xml" "$targetDir\Telegram.xr.xml"
+if (Test-Path "$sourceDir\Telegram.pdb") {
+    Copy-FileSafe "$sourceDir\Telegram.pdb" "$targetDir\Telegram.pdb"
+    Copy-FileSafe "$sourceDir\Telegram.pdb" "$targetDir\entrypoint\Telegram.pdb"
+}
+# Synchronize all compiled XBF files and UI directories
+Get-ChildItem -Path $sourceDir -Filter "*.xbf" -Recurse | ForEach-Object {
+    $rel = $_.FullName.Substring((Resolve-Path $sourceDir).Path.Length + 1)
+    $destFile = Join-Path $targetDir $rel
+    $destDir = Split-Path $destFile -Parent
+    if (-not (Test-Path $destDir)) {
+        New-Item -ItemType Directory -Path $destDir -Force | Out-Null
+    }
+    if ((-not (Test-Path $destFile)) -or ($_.LastWriteTime -gt (Get-Item $destFile).LastWriteTime)) {
+        Copy-Item $_.FullName $destFile -Force
+    }
+}
 
 # Telegram.Stub background notification runner
 $stubCs = "Telegram.Stub\Program.cs"

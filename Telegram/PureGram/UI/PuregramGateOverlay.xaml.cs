@@ -28,6 +28,27 @@ namespace Telegram.PureGram.UI
         private INavigationService? _navigationService;
         private Chat? _currentChat;
 
+        public Action? ScanCompleted { get; set; }
+        private System.Threading.CancellationTokenSource? _scanCts;
+        private bool _isScanning;
+
+        public void Clear()
+        {
+            _scanCts?.Cancel();
+            _scanCts?.Dispose();
+            _scanCts = null;
+            _isScanning = false;
+
+            _currentVerdict = null;
+            _clientService = null;
+            _navigationService = null;
+            _currentChat = null;
+
+            SyncRing.IsActive = false;
+            SyncRing.Visibility = Visibility.Collapsed;
+            Visibility = Visibility.Collapsed;
+        }
+
         public PuregramGateOverlay()
         {
             InitializeComponent();
@@ -57,15 +78,32 @@ namespace Telegram.PureGram.UI
             SyncRing.IsActive = false;
             StateIcon.Visibility = Visibility.Visible;
             ReasonBorder.Visibility = Visibility.Collapsed;
-            ScanButton.IsEnabled = true;
+            ScanButton.IsEnabled = !_isScanning;
+
+            bool isBot = false;
+            bool isGroup = false;
+
+            if (_currentChat?.Type is ChatTypePrivate pc && _clientService != null && _clientService.TryGetUser(pc.UserId, out var u) && u.Type is UserTypeBot)
+            {
+                isBot = true;
+            }
+            else if (_currentChat?.Type is ChatTypeBasicGroup || (_currentChat?.Type is ChatTypeSupergroup sg && !sg.IsChannel))
+            {
+                isGroup = true;
+            }
+
+            string entityName = isBot ? "البوت" : (isGroup ? "المجموعة" : "القناة");
+            string entityType = isBot ? "هذا البوت" : (isGroup ? "هذه المجموعة" : "هذه القناة");
 
             switch (verdict.Status)
             {
                 case ChannelStatus.BLOCKED:
                     StateIcon.Glyph = "\uE7BA"; // Shield / Warning
                     StateIcon.Foreground = GetErrorBrush();
-                    TitleBlock.Text = "قناة محظورة";
-                    DescriptionBlock.Text = "تم حظر هذه القناة ومحتواها حمايةً للنقاء العائلي والقيم الإسلامية.";
+                    TitleBlock.Text = isBot ? "بوت محظور" : (isGroup ? "مجموعة محظورة" : "قناة محظورة");
+                    DescriptionBlock.Text = isBot
+                        ? "تم حظر هذا البوت وخدماته حمايةً للنقاء العائلي والقيم الإسلامية."
+                        : $"تم حظر {entityType} ومحتواها حمايةً للنقاء العائلي والقيم الإسلامية.";
                     if (!string.IsNullOrWhiteSpace(verdict.Reason))
                     {
                         ReasonBlock.Text = $"سبب الحظر: {verdict.Reason}";
@@ -78,7 +116,7 @@ namespace Telegram.PureGram.UI
                     StateIcon.Glyph = "\uE7BA";
                     StateIcon.Foreground = GetCautionBrush();
                     TitleBlock.Text = "قيد المراجعة والاستيثاق";
-                    DescriptionBlock.Text = "تم قفل هذه القناة احترازياً لوجود اشتباه في المحتوى أو الكلمات. يمكنك طلب فحص مباشر بالذكاء الاصطناعي لحسم الحكم.";
+                    DescriptionBlock.Text = $"تم قفل {entityType} احترازياً لوجود اشتباه في المحتوى أو الكلمات. يمكنك طلب فحص مباشر بالذكاء الاصطناعي لحسم الحكم.";
                     if (!string.IsNullOrWhiteSpace(verdict.Reason))
                     {
                         ReasonBlock.Text = $"ملاحظة الفحص: {verdict.Reason}";
@@ -91,8 +129,8 @@ namespace Telegram.PureGram.UI
                     StateIcon.Visibility = Visibility.Collapsed;
                     SyncRing.Visibility = Visibility.Visible;
                     SyncRing.IsActive = true;
-                    TitleBlock.Text = "جاري الفحص بالذكاء الاصطناعي...";
-                    DescriptionBlock.Text = "يتم تحليل محتوى القناة عبر نماذج الفحص المتقدمة لحماية الأسرة، يرجى الانتظار ثوانٍ معدودة...";
+                    TitleBlock.Text = "يجري الفحص بالذكاء الاصطناعي...";
+                    DescriptionBlock.Text = $"يتم تحليل محتوى {entityName} عبر نماذج الفحص المتقدمة لحماية الأسرة، يرجى الانتظار لبضع ثوانٍ...";
                     ScanButton.Visibility = Visibility.Collapsed;
                     break;
 
@@ -101,7 +139,9 @@ namespace Telegram.PureGram.UI
                     StateIcon.Glyph = "\uE72E"; // Lock
                     StateIcon.Foreground = GetBaseHighBrush();
                     TitleBlock.Text = "محتوى غير مفحوص";
-                    DescriptionBlock.Text = "لم تخضع هذه القناة للفحص المسبق وهي مقفلة احترازياً. اضغط على الزر أدناه لبدء الفحص الفوري بالذكاء الاصطناعي.";
+                    DescriptionBlock.Text = isBot
+                        ? "لم يخضع هذا البوت للفحص المسبق وهو مقفل احترازياً. اضغط على الزر أدناه لبدء الفحص الفوري بالذكاء الاصطناعي."
+                        : $"لم تخضع {entityType} للفحص المسبق وهي مقفلة احترازياً. اضغط على الزر أدناه لبدء الفحص الفوري بالذكاء الاصطناعي.";
                     ScanButton.Visibility = Visibility.Visible;
                     break;
             }
@@ -139,15 +179,31 @@ namespace Telegram.PureGram.UI
                 return brush;
             }
 
+            if (Application.Current.Resources.TryGetValue("DefaultTextForegroundThemeBrush", out var defaultText) && defaultText is Brush textBrush)
+            {
+                return textBrush;
+            }
+
+            if (Application.Current.RequestedTheme == ApplicationTheme.Light)
+            {
+                return new SolidColorBrush(Windows.UI.Colors.Black);
+            }
+
             return new SolidColorBrush(Color.FromArgb(255, 255, 255, 255));
         }
 
         private async void OnScanClicked(object sender, RoutedEventArgs e)
         {
-            if (_clientService == null || _currentVerdict == null || _currentVerdict.CanonicalId == 0)
+            if (_isScanning || _clientService == null || _currentVerdict == null || _currentVerdict.CanonicalId == 0)
             {
                 return;
             }
+
+            _isScanning = true;
+            _scanCts?.Cancel();
+            _scanCts?.Dispose();
+            _scanCts = new System.Threading.CancellationTokenSource();
+            var ct = _scanCts.Token;
 
             var targetCanonicalId = _currentVerdict.CanonicalId;
 
@@ -155,7 +211,7 @@ namespace Telegram.PureGram.UI
             StateIcon.Visibility = Visibility.Collapsed;
             SyncRing.Visibility = Visibility.Visible;
             SyncRing.IsActive = true;
-            TitleBlock.Text = "جاري الفحص المباشر...";
+            TitleBlock.Text = "يجري الفحص المباشر...";
             DescriptionBlock.Text = "يتم تحليل آخر الرسائل والصور للتأكد من سلامة المحتوى...";
 
             try
@@ -170,13 +226,13 @@ namespace Telegram.PureGram.UI
                 }
                 else if (_currentChat?.Type is ChatTypePrivate pc && _clientService != null && _clientService.TryGetUser(pc.UserId, out var botUser))
                 {
-                    if (botUser.Usernames?.ActiveUsernames != null && botUser.Usernames.ActiveUsernames.Count > 0)
+                    if (botUser.HasActiveUsername(out var botUsername))
                     {
-                        username = botUser.Usernames.ActiveUsernames[0];
+                        username = botUsername;
                     }
                 }
 
-                var scanResult = await AIChannelAnalyzer.InspectAsync(_clientService, targetCanonicalId, username);
+                var scanResult = await AIChannelAnalyzer.InspectAsync(_clientService, targetCanonicalId, username, ct);
 
                 if (_currentVerdict?.CanonicalId != targetCanonicalId)
                 {
@@ -195,20 +251,31 @@ namespace Telegram.PureGram.UI
                 };
 
                 UpdateVerdict(newVerdict, _clientService, _navigationService, _currentChat);
+                ScanCompleted?.Invoke();
             }
             catch (Exception ex)
             {
+                Telegram.Logger.Warning($"[PuregramGateOverlay] Scan failed for {targetCanonicalId}: {ex.Message}");
                 if (_currentVerdict?.CanonicalId != targetCanonicalId)
                 {
                     return;
                 }
 
-                ScanButton.IsEnabled = true;
                 SyncRing.IsActive = false;
                 SyncRing.Visibility = Visibility.Collapsed;
                 StateIcon.Visibility = Visibility.Visible;
+                StateIcon.Glyph = "\uE7BA"; // Warning / Error icon
+                StateIcon.Foreground = GetErrorBrush();
                 TitleBlock.Text = "فشل الفحص";
                 DescriptionBlock.Text = $"حدث خطأ أثناء الاتصال بخادم الفحص: {ex.Message}";
+            }
+            finally
+            {
+                _isScanning = false;
+                if (_currentVerdict?.CanonicalId == targetCanonicalId && ScanButton.Visibility == Visibility.Visible)
+                {
+                    ScanButton.IsEnabled = true;
+                }
             }
         }
 

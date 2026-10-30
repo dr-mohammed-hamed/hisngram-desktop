@@ -481,6 +481,8 @@ namespace Telegram.Views
             if (ViewModel != null)
             {
                 ViewModel.Dispose();
+                ContentGuardManager.Instance.OnVerdictChanged -= OnPuregramVerdictChanged;
+                PuregramGate?.Clear();
 
                 ViewModel.Initialized -= OnInitialized;
                 ViewModel.PropertyChanged -= OnPropertyChanged;
@@ -1199,6 +1201,10 @@ namespace Telegram.Views
             {
                 CheckMessageBoxEmpty();
             }
+            else if (e.PropertyName.Equals(nameof(ViewModel.Chat)))
+            {
+                UpdatePuregramGate();
+            }
             else if (e.PropertyName.Equals(nameof(ViewModel.IsSelectionEnabled)))
             {
                 ShowHideManagePanel(ViewModel.IsSelectionEnabled);
@@ -1299,6 +1305,7 @@ namespace Telegram.Views
             //Bindings.StopTracking();
             //Bindings.Update();
 
+            ContentGuardManager.Instance.OnVerdictChanged -= OnPuregramVerdictChanged;
             ContentGuardManager.Instance.OnVerdictChanged += OnPuregramVerdictChanged;
             UpdatePuregramGate();
             ViewModel.NavigationService.Window.Activated += Window_Activated;
@@ -1320,6 +1327,7 @@ namespace Telegram.Views
             ViewModel.NavigationService.Window.EnableScreenCapture(GetHashCode());
 
             ContentGuardManager.Instance.OnVerdictChanged -= OnPuregramVerdictChanged;
+            PuregramGate?.Clear();
             ViewModel.NavigationService.Window.Activated -= Window_Activated;
             ViewModel.NavigationService.Window.VisibilityChanged -= Window_VisibilityChanged;
 
@@ -8605,14 +8613,32 @@ namespace Telegram.Views
 
         private void UpdatePuregramGate()
         {
-            if (ViewModel?.Chat == null)
+            if (PuregramGate == null || RootGrid == null)
             {
-                PuregramGate.Visibility = Visibility.Collapsed;
                 return;
             }
 
+            if (ViewModel?.Chat == null)
+            {
+                PuregramGate.Clear();
+                PuregramGate.Visibility = Visibility.Collapsed;
+                RootGrid.Visibility = Visibility.Visible;
+                return;
+            }
+
+            PuregramGate.ScanCompleted = UpdatePuregramGate;
+
             var verdict = ChannelAccessGate.Decide(ViewModel.Chat, ViewModel.ClientService);
             PuregramGate.UpdateVerdict(verdict, ViewModel.ClientService, ViewModel.NavigationService, ViewModel.Chat);
+
+            if (verdict != null && !verdict.IsOpen)
+            {
+                RootGrid.Visibility = Visibility.Collapsed;
+            }
+            else
+            {
+                RootGrid.Visibility = Visibility.Visible;
+            }
         }
 
         #endregion

@@ -79,7 +79,7 @@ namespace Telegram.PureGram.Controls
 
             try
             {
-                var dispatcher = navigationService?.Dispatcher ?? WindowContext.Current?.Dispatcher;
+                var dispatcher = navigationService?.Dispatcher ?? WindowContext.Active?.Dispatcher ?? WindowContext.Current?.Dispatcher;
                 if (dispatcher != null && !dispatcher.HasThreadAccess)
                 {
                     dispatcher.Dispatch(() => _ = ShowDialogInternalAsync(navigationService, message, title));
@@ -100,7 +100,7 @@ namespace Telegram.PureGram.Controls
         {
             try
             {
-                var xamlRoot = navigationService?.XamlRoot ?? WindowContext.Current?.XamlRoot;
+                var xamlRoot = navigationService?.XamlRoot ?? WindowContext.Active?.XamlRoot ?? WindowContext.Current?.XamlRoot;
                 if (xamlRoot == null)
                 {
                     return;

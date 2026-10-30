@@ -30,6 +30,7 @@ namespace Telegram.Navigation.Services
             {
                 frame.Navigated += FacadeNavigatedEventHandler;
                 frame.Navigating += FacadeNavigatingCancelEventHandler;
+                frame.NavigationFailed += (s, e) => Logger.Error($"[NavigationFailed] {e.SourcePageType} - {e.Exception}");
 
                 // setup animations
                 var t = new NavigationThemeTransition

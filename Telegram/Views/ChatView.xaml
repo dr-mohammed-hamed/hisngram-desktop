@@ -1722,8 +1722,9 @@
                              Canvas.ZIndex="3" />
         <puregram:PuregramGateOverlay x:Name="PuregramGate"
                                       Visibility="Collapsed"
-                                      Grid.RowSpan="5"
-                                      Grid.ColumnSpan="2"
+                                      Grid.Row="1"
+                                      Grid.RowSpan="2"
+                                      Grid.Column="1"
                                       Canvas.ZIndex="100" />
     </Grid>
 </controls:UserControlEx>

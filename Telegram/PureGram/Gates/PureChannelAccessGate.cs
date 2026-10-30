@@ -197,20 +197,28 @@ namespace Telegram.PureGram.Gates
                 return GateDecision.Allowed;
             }
 
+            // Always check ContentGuardManager for explicitly blocked bots (chatId > 0) or channels
+            var guardStatus = ContentGuardManager.Instance.Decide(chatId, username);
+            if (guardStatus == ChannelStatus.BLOCKED)
+            {
+                return GateDecision.BlockedExplicit;
+            }
+
+            // Chat ID 0 with no username represents global/non-chat context (e.g. animation picker)
+            if (chatId == 0 && string.IsNullOrEmpty(username))
+            {
+                return GateDecision.Allowed;
+            }
+
             if (chatId != 0 && !IsChatInScope(chatId))
             {
                 return GateDecision.Allowed;
             }
 
             // Query ContentGuardManager RAM Cache first
-            var guardStatus = ContentGuardManager.Instance.Decide(chatId, username);
             if (guardStatus == ChannelStatus.ALLOWED)
             {
                 return GateDecision.Allowed;
-            }
-            if (guardStatus == ChannelStatus.BLOCKED)
-            {
-                return GateDecision.BlockedExplicit;
             }
             if (guardStatus == ChannelStatus.SYNCING)
             {
@@ -247,9 +255,40 @@ namespace Telegram.PureGram.Gates
         /// <summary>
         /// Evaluates the access policy decision for a Chat object.
         /// </summary>
-        public static GateDecision Decide(Chat? chat)
+        public static GateDecision Decide(Chat? chat, IClientService? clientService = null)
         {
-            if (chat == null || !IsChatInScope(chat))
+            if (chat == null)
+            {
+                return GateDecision.Allowed;
+            }
+
+            if (clientService == null)
+            {
+                foreach (var session in Telegram.Services.LifetimeService.Current.Items)
+                {
+                    if (session.ClientService is Telegram.Services.ClientService cs)
+                    {
+                        clientService = cs;
+                        break;
+                    }
+                }
+            }
+
+            var canonicalId = ChannelAccessGate.CanonicalIdForChat(chat, clientService);
+            if (canonicalId != 0)
+            {
+                var guardStatus = ContentGuardManager.Instance.Decide(canonicalId);
+                if (guardStatus == ChannelStatus.BLOCKED)
+                {
+                    return GateDecision.BlockedExplicit;
+                }
+                if (canonicalId > 0 && guardStatus == ChannelStatus.ALLOWED)
+                {
+                    return GateDecision.Allowed;
+                }
+            }
+
+            if (!IsChatInScope(chat))
             {
                 return GateDecision.Allowed;
             }
@@ -324,11 +363,8 @@ namespace Telegram.PureGram.Gates
 
         public static bool CheckBlockNavigation(INavigationService nav, Chat? chat)
         {
-            if (chat != null && !CheckCanNavigate(chat, out var decision))
-            {
-                PureGateDialog.Show(nav, chat, decision);
-                return true;
-            }
+            // Interactive in-chat gating for ChatPage is delegated to PuregramGateOverlay and ClientService protocol choke-point.
+            // This ensures the user is presented with the interactive shield/lock overlay and AI scan controls inside ChatView.
             return false;
         }
 
@@ -349,7 +385,8 @@ namespace Telegram.PureGram.Gates
 
         public static bool CheckBlockNavigation(INavigationService nav, IClientService client, Type page, object parameter)
         {
-            if (page == typeof(Views.ProfilePage) || page == typeof(Views.ChatPage))
+            // ChatPage is protected in-place by PuregramGateOverlay and ClientService protocol choke point
+            if (page == typeof(Views.ProfilePage))
             {
                 long chatId = 0;
                 if (parameter is long id) chatId = id;
@@ -453,6 +490,42 @@ namespace Telegram.PureGram.Gates
             if (function is OpenChat openChat && !IsChatAllowed(openChat.ChatId))
             {
                 result = new Ok();
+                return true;
+            }
+
+            if (function is SendMessage sendMessage && !IsChatAllowed(sendMessage.ChatId))
+            {
+                result = new Error(403, "Sending messages to blocked peers is forbidden by PureGram");
+                return true;
+            }
+
+            if (function is SendMessageAlbum sendMessageAlbum && !IsChatAllowed(sendMessageAlbum.ChatId))
+            {
+                result = new Error(403, "Sending messages to blocked peers is forbidden by PureGram");
+                return true;
+            }
+
+            if (function is SendChatAction sendChatAction && !IsChatAllowed(sendChatAction.ChatId))
+            {
+                result = new Ok();
+                return true;
+            }
+
+            if (function is GetInlineQueryResults inlineQuery && inlineQuery.ChatId != 0 && !IsChatAllowed(inlineQuery.ChatId))
+            {
+                result = new InlineQueryResults(0L, null, Array.Empty<InlineQueryResult>(), string.Empty);
+                return true;
+            }
+
+            if (function is GetCallbackQueryAnswer callback && !IsChatAllowed(callback.ChatId))
+            {
+                result = new CallbackQueryAnswer(string.Empty, false, string.Empty);
+                return true;
+            }
+
+            if (function is ForwardMessages forwardMessages && (!IsChatAllowed(forwardMessages.ChatId) || !IsChatAllowed(forwardMessages.FromChatId)))
+            {
+                result = new Messages(0, Array.Empty<Message>());
                 return true;
             }
 
