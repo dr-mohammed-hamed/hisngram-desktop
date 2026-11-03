@@ -13,9 +13,11 @@ using Telegram.Controls;
 using Telegram.Navigation;
 using Telegram.Navigation.Services;
 using Telegram.PureGram.Gates;
+using Telegram.PureGram.Guard;
 using Telegram.PureGram.Resources;
 using Telegram.Td.Api;
 using Windows.UI.Xaml;
+using Windows.UI.Xaml.Controls;
 
 namespace Telegram.PureGram.Controls
 {
@@ -82,11 +84,11 @@ namespace Telegram.PureGram.Controls
                 var dispatcher = navigationService?.Dispatcher ?? WindowContext.Active?.Dispatcher ?? WindowContext.Current?.Dispatcher;
                 if (dispatcher != null && !dispatcher.HasThreadAccess)
                 {
-                    dispatcher.Dispatch(() => _ = ShowDialogInternalAsync(navigationService, message, title));
+                    dispatcher.Dispatch(() => _ = ShowDialogInternalAsync(navigationService, message, title, decision, chat, id));
                 }
                 else
                 {
-                    _ = ShowDialogInternalAsync(navigationService, message, title);
+                    _ = ShowDialogInternalAsync(navigationService, message, title, decision, chat, id);
                 }
             }
             catch (Exception ex)
@@ -96,7 +98,7 @@ namespace Telegram.PureGram.Controls
             }
         }
 
-        private static async Task ShowDialogInternalAsync(INavigationService? navigationService, string message, string title)
+        private static async Task ShowDialogInternalAsync(INavigationService? navigationService, string message, string title, GateDecision decision, Chat? chat, long id)
         {
             try
             {
@@ -106,13 +108,51 @@ namespace Telegram.PureGram.Controls
                     return;
                 }
 
-                if (navigationService != null)
+                if (decision == GateDecision.LockedUnscanned)
                 {
-                    await navigationService.ShowPopupAsync(message, title, PureStrings.Close);
+                    ContentDialogResult result;
+                    if (navigationService != null)
+                    {
+                        result = await navigationService.ShowPopupAsync(message, title, "فحص مباشر بالذكاء الاصطناعي", PureStrings.Close);
+                    }
+                    else
+                    {
+                        result = await MessagePopup.ShowAsync(xamlRoot, message, title, "فحص مباشر بالذكاء الاصطناعي", PureStrings.Close);
+                    }
+
+                    if (result == ContentDialogResult.Primary)
+                    {
+                        var client = Telegram.Services.LifetimeService.Current.ActiveItem?.ClientService;
+                        if (client != null)
+                        {
+                            var canonicalId = chat != null ? ChannelAccessGate.CanonicalIdForChat(chat, client) : ChannelAccessGate.ToCanonicalId(id, true);
+                            if (canonicalId != 0)
+                            {
+                                _ = Task.Run(async () =>
+                                {
+                                    try
+                                    {
+                                        await Telegram.PureGram.AI.AIChannelAnalyzer.InspectAsync(client, canonicalId);
+                                    }
+                                    catch (Exception ex)
+                                    {
+                                        Logger.Warning($"[PureGateDialog] Direct scan trigger failed: {ex.Message}");
+                                    }
+                                });
+                            }
+                        }
+                    }
                 }
                 else
                 {
-                    await MessagePopup.ShowAsync(xamlRoot, message, title, PureStrings.Close);
+                    if (navigationService != null)
+                    {
+                        await navigationService.ShowPopupAsync(message, title, PureStrings.Close);
+                    }
+                    else
+                    {
+                        await MessagePopup.ShowAsync(xamlRoot, message, title, PureStrings.Close);
+                    }
                 }
             }
             catch (Exception ex)

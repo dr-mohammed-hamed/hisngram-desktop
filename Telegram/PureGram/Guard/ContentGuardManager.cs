@@ -188,6 +188,42 @@ namespace Telegram.PureGram.Guard
             _eventAggregator?.Publish(new PuregramVerdictChangedEvent(canonicalId, status));
         }
 
+        /// <summary>
+        /// Ingests and applies a batch of channel rules synchronized from PureCloudClient.
+        /// Unifies the offline cache and memory lookup structures for both standard and -100-prefixed IDs.
+        /// </summary>
+        public void ApplyCloudRules(IEnumerable<ChannelRule> rules)
+        {
+            if (rules == null) return;
+            foreach (var rule in rules)
+            {
+                if (rule == null || rule.ChannelId == 0) continue;
+                var status = ChannelStatusExtensions.FromApiString(rule.Status);
+                _accessCache[rule.ChannelId] = status;
+                _banReasons[rule.ChannelId] = rule.BanReason ?? string.Empty;
+                _confidences[rule.ChannelId] = 100;
+                _verdictTimestamps[rule.ChannelId] = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+
+                if (!string.IsNullOrWhiteSpace(rule.Username))
+                {
+                    var clean = rule.Username.TrimStart('@');
+                    _idToUsername[rule.ChannelId] = clean;
+                    _usernameAccessCache[clean] = status;
+                }
+
+                var idStr = rule.ChannelId.ToString();
+                if (rule.ChannelId != long.MinValue && idStr.StartsWith("-100", StringComparison.Ordinal))
+                {
+                    var stripped = Math.Abs(rule.ChannelId) - 1000000000000L;
+                    if (stripped > 0)
+                    {
+                        _accessCache[stripped] = status;
+                    }
+                }
+            }
+            ScheduleSaveOfflineCache();
+        }
+
         #endregion
 
         #region Scoped Bypass Safe Guard
@@ -210,6 +246,11 @@ namespace Telegram.PureGram.Guard
         /// </summary>
         public bool IsBypassModeForChannel(long canonicalId)
         {
+            if (PureInspectionScope.IsActive(canonicalId))
+            {
+                return true;
+            }
+
             if (canonicalId != 0 && _bypassExpiration.TryGetValue(canonicalId, out var expiresAt))
             {
                 if (DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() < expiresAt)

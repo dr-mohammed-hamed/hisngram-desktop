@@ -20,11 +20,25 @@ namespace Telegram.PureGram.Config
         private readonly object _lock = new();
         private string _cloudflareUrl = PuregramConstants.DEFAULT_CLOUDFLARE_URL;
         private string _supabaseUrl = PuregramConstants.DEFAULT_SUPABASE_URL;
-        private string _cloudKey = string.Empty;
+        private string _cloudKey = LoadInitialCloudKey();
         private string _preferredProvider = "Auto-Gateway";
         private string _preferredModel = "qwen/qwen3.8-27b";
 
         private PuregramConfig() { }
+
+        private static string LoadInitialCloudKey()
+        {
+            try
+            {
+                if (Windows.Storage.ApplicationData.Current.LocalSettings.Values.TryGetValue("Puregram_CloudKey", out var val) && val is string str && !string.IsNullOrWhiteSpace(str))
+                {
+                    return str.Trim();
+                }
+            }
+            catch { }
+
+            return Constants.CloudKey ?? string.Empty;
+        }
 
         /// <summary>
         /// Base URL for the Cloudflare Guard API.
@@ -45,12 +59,24 @@ namespace Telegram.PureGram.Config
         }
 
         /// <summary>
-        /// Optional Bearer authorization key for Cloudflare Worker Gateway.
+        /// Bearer authorization key for Cloudflare Worker Gateway.
+        /// Persisted to ApplicationData.Current.LocalSettings, defaulting to Constants.CloudKey.
         /// </summary>
         public string CloudKey
         {
             get { lock (_lock) { return _cloudKey; } }
-            set { lock (_lock) { _cloudKey = value?.Trim() ?? string.Empty; } }
+            set
+            {
+                lock (_lock)
+                {
+                    _cloudKey = value?.Trim() ?? string.Empty;
+                    try
+                    {
+                        Windows.Storage.ApplicationData.Current.LocalSettings.Values["Puregram_CloudKey"] = _cloudKey;
+                    }
+                    catch { }
+                }
+            }
         }
 
         /// <summary>

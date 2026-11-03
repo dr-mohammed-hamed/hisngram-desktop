@@ -483,6 +483,7 @@ namespace Telegram.Views
                 ViewModel.Dispose();
                 ContentGuardManager.Instance.OnVerdictChanged -= OnPuregramVerdictChanged;
                 PuregramGate?.Clear();
+                RootGrid.Visibility = Visibility.Collapsed;
 
                 ViewModel.Initialized -= OnInitialized;
                 ViewModel.PropertyChanged -= OnPropertyChanged;
@@ -756,6 +757,7 @@ namespace Telegram.Views
 
             DataContext = _viewModel = viewModel;
             Messages.ViewModel = viewModel;
+            RootGrid.Visibility = Visibility.Collapsed;
 
             if (_needActivation)
             {
@@ -6895,6 +6897,7 @@ namespace Telegram.Views
         public void UpdateUser(Chat chat, User user, UserFullInfo fullInfo, bool secret, bool accessToken)
         {
             AccountInfoHeader.UpdateUser(_viewModel.ClientService, chat, user, fullInfo);
+            UpdatePuregramGate();
 
             btnSendMessage.SlowModeDelay = 0;
             btnSendMessage.SlowModeDelayExpiresIn = 0;
@@ -8620,9 +8623,22 @@ namespace Telegram.Views
 
             if (ViewModel?.Chat == null)
             {
+                // Zero-Flicker: Keep message list and header hidden while chat metadata is loading
+                RootGrid.Visibility = Visibility.Collapsed;
+                if (Header != null)
+                {
+                    Header.Visibility = Visibility.Collapsed;
+                }
+                if (ForumNavigation != null)
+                {
+                    ForumNavigation.Visibility = Visibility.Collapsed;
+                }
+                if (ForumNavigationHorizontal != null)
+                {
+                    ForumNavigationHorizontal.Visibility = Visibility.Collapsed;
+                }
                 PuregramGate.Clear();
                 PuregramGate.Visibility = Visibility.Collapsed;
-                RootGrid.Visibility = Visibility.Visible;
                 return;
             }
 
@@ -8634,13 +8650,36 @@ namespace Telegram.Views
             if (verdict != null && !verdict.IsOpen)
             {
                 RootGrid.Visibility = Visibility.Collapsed;
+                if (Header != null)
+                {
+                    Header.Visibility = Visibility.Collapsed;
+                }
+                if (ForumNavigation != null)
+                {
+                    ForumNavigation.Visibility = Visibility.Collapsed;
+                }
+                if (ForumNavigationHorizontal != null)
+                {
+                    ForumNavigationHorizontal.Visibility = Visibility.Collapsed;
+                }
             }
             else
             {
                 RootGrid.Visibility = Visibility.Visible;
+                if (Header != null)
+                {
+                    Header.Visibility = Visibility.Visible;
+                }
+                if (ForumNavigation != null)
+                {
+                    ForumNavigation.Visibility = _forumCollapsed == ForumViewType.Vertical ? Visibility.Visible : Visibility.Collapsed;
+                }
+                if (ForumNavigationHorizontal != null)
+                {
+                    ForumNavigationHorizontal.Visibility = _forumCollapsed == ForumViewType.Horizontal ? Visibility.Visible : Visibility.Collapsed;
+                }
             }
         }
-
         #endregion
 
         private void ButtonClear_Click(object sender, RoutedEventArgs e)

@@ -1,4 +1,4 @@
-//
+﻿﻿//
 // Copyright (c) PureGram Desktop Team 2026
 // Distributed under GNU GPL v3.0
 //
@@ -6,6 +6,7 @@
 #nullable enable
 
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Net.Http;
 using System.Text;
@@ -25,23 +26,31 @@ namespace Telegram.PureGram.AI
     /// Tier 3: Multimodal AI Inspection Engine (~2 - 4 s).
     /// Submits harvested channel or bot context to the Cloudflare AI Gateway (/inspect),
     /// executes strict JSON validation and Anti-Poisoning checks, and publishes the verdict.
+    /// Incorporates direct failover to Google Gemini 2.5 Flash if Cloudflare Gateway is unavailable.
     /// Strictly aligned with AIChannelAnalyzer in Puregram Android Blueprint.
     /// </summary>
     public static class AIChannelAnalyzer
     {
         private static readonly Regex _thinkTagRegex = new(@"(?s)<think>.*?</think>", RegexOptions.Compiled);
         private static readonly Regex _codeFenceRegex = new(@"```(json)?|```", RegexOptions.Compiled);
+        private static readonly ConcurrentDictionary<long, Task<ChannelScanResult>> _inFlightScans = new();
 
         /// <summary>
         /// Executes an end-to-end AI inspection for a channel or bot.
+        /// Deduplicates concurrent in-flight requests for the same canonical ID.
         /// </summary>
-        public static async Task<ChannelScanResult> InspectAsync(IClientService clientService, long canonicalId, string? username = null, CancellationToken ct = default)
+        public static Task<ChannelScanResult> InspectAsync(IClientService clientService, long canonicalId, string? username = null, CancellationToken ct = default)
         {
             if (canonicalId == 0)
             {
-                return ChannelScanResult.CreateError("معرف الكيان غير صالح");
+                return Task.FromResult(ChannelScanResult.CreateError("معرف الكيان غير صالح"));
             }
 
+            return _inFlightScans.GetOrAdd(canonicalId, id => InspectInternalAsync(clientService, id, username, ct));
+        }
+
+        private static async Task<ChannelScanResult> InspectInternalAsync(IClientService clientService, long canonicalId, string? username, CancellationToken ct)
+        {
             // 1. Set operational state to SYNCING
             ContentGuardManager.Instance.ApplyVerdict(
                 canonicalId,
@@ -69,37 +78,69 @@ namespace Telegram.PureGram.AI
                     context.Username = username.TrimStart('@');
                 }
 
+                ChannelScanResult? result = null;
+
                 // 3. Dispatch to Cloudflare Guard Gateway /inspect
-                var baseUrl = PuregramConfig.Instance.CloudflareUrl;
-                var url = $"{baseUrl}/inspect";
-
-                var jsonPayload = JsonSerializer.Serialize(context);
-                using var request = new HttpRequestMessage(HttpMethod.Post, url)
+                try
                 {
-                    Content = new StringContent(jsonPayload, Encoding.UTF8, "application/json")
-                };
+                    var baseUrl = PuregramConfig.Instance.CloudflareUrl;
+                    var url = $"{baseUrl}/inspect";
 
-                var cloudKey = PuregramConfig.Instance.CloudKey;
-                if (!string.IsNullOrWhiteSpace(cloudKey))
+                    var jsonPayload = JsonSerializer.Serialize(context);
+                    using var request = new HttpRequestMessage(HttpMethod.Post, url)
+                    {
+                        Content = new StringContent(jsonPayload, Encoding.UTF8, "application/json")
+                    };
+
+                    var cloudKey = PuregramConfig.Instance.CloudKey;
+                    if (!string.IsNullOrWhiteSpace(cloudKey))
+                    {
+                        request.Headers.TryAddWithoutValidation("Authorization", $"Bearer {cloudKey}");
+                    }
+
+                    using var response = await SharedCloudHttp.Client.SendAsync(request, HttpCompletionOption.ResponseContentRead, ct).ConfigureAwait(false);
+                    if (response.IsSuccessStatusCode)
+                    {
+                        var responseBody = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
+                        result = ParseInspectionResponse(responseBody);
+                        if (result.HasError)
+                        {
+                            result = null; // Trigger fallback
+                        }
+                        else
+                        {
+                            result.ReviewedBy = PuregramConfig.Instance.PreferredProvider;
+                        }
+                    }
+                    else
+                    {
+                        Telegram.Logger.Warning($"[AIChannelAnalyzer] Cloudflare /inspect returned HTTP {response.StatusCode} for {canonicalId}. Invoking Gemini direct fallback...");
+                    }
+                }
+                catch (OperationCanceledException) when (ct.IsCancellationRequested)
                 {
-                    request.Headers.TryAddWithoutValidation("Authorization", $"Bearer {cloudKey}");
+                    throw;
+                }
+                catch (Exception ex)
+                {
+                    Telegram.Logger.Warning($"[AIChannelAnalyzer] Cloudflare inspection failed for {canonicalId}: {ex.Message}. Invoking Gemini direct fallback...");
                 }
 
-                using var response = await SharedCloudHttp.Client.SendAsync(request, HttpCompletionOption.ResponseContentRead, ct).ConfigureAwait(false);
-                if (!response.IsSuccessStatusCode)
+                // 4. Secondary Inference Fallback: Google Gemini 2.5 Flash direct API
+                if (result == null && !ct.IsCancellationRequested && !string.IsNullOrWhiteSpace(Constants.GeminiApiKey))
                 {
-                    var failResult = ChannelScanResult.CreateError($"خطأ من خادم الفحص: {response.StatusCode}");
+                    result = await InspectViaGeminiDirectAsync(context, ct).ConfigureAwait(false);
+                }
+
+                if (result == null || result.HasError)
+                {
+                    var failReason = result?.ErrorMessage ?? "تعذر استلام نتيجة فحص صالحة من محركات الذكاء الاصطناعي.";
+                    var failResult = ChannelScanResult.CreateError(failReason);
                     ContentGuardManager.Instance.ApplyVerdict(canonicalId, ChannelStatus.REVIEW, failResult.Reason, 0, username, persist: false);
                     return failResult;
                 }
 
-                var responseBody = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
-
-                // 4. Parse response with anti-poisoning & thinking-tag elimination
-                var result = ParseInspectionResponse(responseBody);
-                result.ReviewedBy = PuregramConfig.Instance.PreferredProvider;
                 result.ScannedAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
-
                 var finalStatus = result.ResolveStatus();
 
                 // 5. Publish to Cloudflare D1
@@ -127,6 +168,128 @@ namespace Telegram.PureGram.AI
                 var errorResult = ChannelScanResult.CreateError(ex.Message);
                 ContentGuardManager.Instance.ApplyVerdict(canonicalId, ChannelStatus.REVIEW, errorResult.Reason, 0, username, persist: false);
                 return errorResult;
+            }
+            finally
+            {
+                _inFlightScans.TryRemove(canonicalId, out _);
+            }
+        }
+
+        private static async Task<ChannelScanResult?> InspectViaGeminiDirectAsync(AIHarvestContext context, CancellationToken ct)
+        {
+            try
+            {
+                var apiKey = Constants.GeminiApiKey;
+                if (string.IsNullOrWhiteSpace(apiKey))
+                {
+                    return null;
+                }
+
+                var url = $"https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key={apiKey}";
+
+                var promptBuilder = new StringBuilder();
+                promptBuilder.AppendLine(PuregramConstants.DEFAULT_SYSTEM_INSTRUCTION);
+                promptBuilder.AppendLine();
+                promptBuilder.AppendLine("معلومات الكيان المطلوب تحليله بدقة:");
+                if (!string.IsNullOrWhiteSpace(context.Title))
+                {
+                    promptBuilder.AppendLine($"العنوان: {context.Title}");
+                }
+                if (!string.IsNullOrWhiteSpace(context.Username))
+                {
+                    promptBuilder.AppendLine($"المعرف: @{context.Username}");
+                }
+                if (!string.IsNullOrWhiteSpace(context.Description))
+                {
+                    promptBuilder.AppendLine("الوصف والبيانات:");
+                    promptBuilder.AppendLine(context.Description);
+                }
+                if (context.Messages != null && context.Messages.Count > 0)
+                {
+                    promptBuilder.AppendLine("عينات من آخر الرسائل المنشورة:");
+                    for (int i = 0; i < context.Messages.Count; i++)
+                    {
+                        promptBuilder.AppendLine($"{i + 1}. {context.Messages[i]}");
+                    }
+                }
+
+                var partsList = new List<object>
+                {
+                    new { text = promptBuilder.ToString() }
+                };
+
+                if (!string.IsNullOrWhiteSpace(context.ImageBase64))
+                {
+                    partsList.Add(new
+                    {
+                        inline_data = new
+                        {
+                            mime_type = !string.IsNullOrWhiteSpace(context.ImageMimeType) ? context.ImageMimeType : "image/jpeg",
+                            data = context.ImageBase64
+                        }
+                    });
+                }
+
+                var requestPayload = new
+                {
+                    contents = new[]
+                    {
+                        new { parts = partsList }
+                    },
+                    generationConfig = new
+                    {
+                        responseMimeType = "application/json"
+                    }
+                };
+
+                var json = JsonSerializer.Serialize(requestPayload);
+                using var request = new HttpRequestMessage(HttpMethod.Post, url)
+                {
+                    Content = new StringContent(json, Encoding.UTF8, "application/json")
+                };
+
+                using var response = await SharedCloudHttp.Client.SendAsync(request, HttpCompletionOption.ResponseContentRead, ct).ConfigureAwait(false);
+                if (!response.IsSuccessStatusCode)
+                {
+                    Telegram.Logger.Warning($"[AIChannelAnalyzer] Gemini direct inference returned HTTP {response.StatusCode}");
+                    return null;
+                }
+
+                var responseString = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
+                using var doc = JsonDocument.Parse(responseString);
+                if (doc.RootElement.TryGetProperty("candidates", out var candidates) &&
+                    candidates.ValueKind == JsonValueKind.Array &&
+                    candidates.GetArrayLength() > 0)
+                {
+                    var firstCandidate = candidates[0];
+                    if (firstCandidate.TryGetProperty("content", out var contentElem) &&
+                        contentElem.TryGetProperty("parts", out var partsElem) &&
+                        partsElem.ValueKind == JsonValueKind.Array &&
+                        partsElem.GetArrayLength() > 0)
+                    {
+                        var text = partsElem[0].TryGetProperty("text", out var textProp) ? textProp.GetString() : null;
+                        if (!string.IsNullOrWhiteSpace(text))
+                        {
+                            var parsed = ParseInspectionResponse(text);
+                            if (!parsed.HasError)
+                            {
+                                parsed.ReviewedBy = "Gemini-2.5-Flash";
+                                return parsed;
+                            }
+                        }
+                    }
+                }
+
+                return null;
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (Exception ex)
+            {
+                Telegram.Logger.Warning($"[AIChannelAnalyzer] Gemini direct fallback failed: {ex.Message}");
+                return null;
             }
         }
 
@@ -170,9 +333,27 @@ namespace Telegram.PureGram.AI
                 using var doc = JsonDocument.Parse(cleaned);
                 var root = doc.RootElement;
 
+                // Handle Cloudflare Worker response wrapping inside "verdict": { ... }
+                if (root.TryGetProperty("verdict", out var verdictObj) && verdictObj.ValueKind == JsonValueKind.Object)
+                {
+                    root = verdictObj;
+                }
+
                 var shouldBan = root.TryGetProperty("shouldBan", out var sb) && sb.GetBoolean();
                 var reason = root.TryGetProperty("reason", out var r) ? r.GetString() ?? string.Empty : string.Empty;
-                var confidence = root.TryGetProperty("confidence", out var c) && c.TryGetInt32(out var ci) ? ci : 0;
+                var confidence = 0;
+                if (root.TryGetProperty("confidence", out var c))
+                {
+                    if (c.TryGetInt32(out var ci))
+                    {
+                        confidence = ci;
+                    }
+                    else if (c.TryGetDouble(out var cd))
+                    {
+                        confidence = (int)Math.Round(cd);
+                    }
+                }
+
                 var details = root.TryGetProperty("details", out var d) ? d.GetString() ?? string.Empty : string.Empty;
 
                 var detectedContent = new List<string>();

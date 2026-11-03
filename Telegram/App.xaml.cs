@@ -152,7 +152,6 @@ namespace Telegram
 
         public override void OnInitialize(IActivatedEventArgs args)
         {
-            _ = PureCloudClient.Instance.SyncCloudAsync();
 
             //Locator.Configure();
             //UnigramContainer.Current.ResolveType<IGenerationService>();
@@ -166,8 +165,7 @@ namespace Telegram
 
         public override async void OnStart(WindowContext window, StartKind startKind, IActivatedEventArgs args)
         {
-            var logFile = System.IO.Path.Combine(Windows.Storage.ApplicationData.Current.LocalFolder.Path, "trace.txt");
-            System.IO.File.AppendAllText(logFile, "OnStart called\n");
+            PureCloudClient.Instance.StartResilientSync();
 #if DEBUG
             DebugSettings.EnableFrameRateCounter = false;
 #endif
@@ -196,12 +194,10 @@ namespace Telegram
             var service = activeSession.Resolve<IClientService>();
 
             var state = await service.GetAuthorizationStateAsync();
-            System.IO.File.AppendAllText(logFile, "GetAuthorizationStateAsync done: " + state?.GetType().Name + "\n");
 
             if (args is not ShareTargetActivatedEventArgs share)
             {
                 window.Activate(args, navigation, state);
-                System.IO.File.AppendAllText(logFile, "window.Activate done\n");
 
                 _ = Task.Run(() => OnStartSync(startKind, update));
 

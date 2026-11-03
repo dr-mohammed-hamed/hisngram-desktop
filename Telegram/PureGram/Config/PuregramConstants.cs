@@ -17,9 +17,9 @@ namespace Telegram.PureGram.Config
         public const string DEFAULT_CLOUDFLARE_URL = "https://puregram-guard-api.mh22887565.workers.dev";
 
         /// <summary>
-        /// Default Supabase fallback endpoint.
+        /// Default Supabase production fallback endpoint.
         /// </summary>
-        public const string DEFAULT_SUPABASE_URL = "https://puregram-guard-api.mh22887565.workers.dev/supabase";
+        public const string DEFAULT_SUPABASE_URL = "https://lganedicubqiwyfjfltu.supabase.co";
 
         /// <summary>
         /// Cache file name in ApplicationData.Current.LocalFolder.

@@ -30,6 +30,7 @@ namespace Telegram.PureGram.AI
         /// </summary>
         public static async Task<AIHarvestContext> FetchContextAsync(IClientService clientService, long botUserId, CancellationToken ct = default)
         {
+            using var scope = PureInspectionScope.Begin(botUserId);
             ContentGuardManager.Instance.RegisterBypass(botUserId);
 
             var context = new AIHarvestContext
@@ -40,6 +41,7 @@ namespace Telegram.PureGram.AI
             };
 
             // 1. Resolve User entity
+            ct.ThrowIfCancellationRequested();
             if (!clientService.TryGetUser(botUserId, out var user))
             {
                 var userObj = await clientService.SendAsync(new GetUser(botUserId)).ConfigureAwait(false);
@@ -58,6 +60,7 @@ namespace Telegram.PureGram.AI
             }
 
             // 2. Query UserFullInfo for bio, bot description, and command list
+            ct.ThrowIfCancellationRequested();
             var fullInfoObj = await clientService.SendAsync(new GetUserFullInfo(botUserId)).ConfigureAwait(false);
             if (fullInfoObj is UserFullInfo fullInfo)
             {
@@ -89,6 +92,7 @@ namespace Telegram.PureGram.AI
             }
 
             // 3. Harvest recent private chat history if exists (up to 10 messages)
+            ct.ThrowIfCancellationRequested();
             try
             {
                 var historyObj = await clientService.SendAsync(new GetChatHistory(botUserId, 0, 0, 20, false)).ConfigureAwait(false);
@@ -116,6 +120,7 @@ namespace Telegram.PureGram.AI
             }
 
             // 4. Download bot avatar under temporary 60-second bypass window
+            ct.ThrowIfCancellationRequested();
             var photoFileId = 0;
             if (user.ProfilePhoto != null)
             {

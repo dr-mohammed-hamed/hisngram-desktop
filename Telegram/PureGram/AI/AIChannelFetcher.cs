@@ -32,6 +32,7 @@ namespace Telegram.PureGram.AI
         /// </summary>
         public static async Task<AIHarvestContext> FetchContextAsync(IClientService clientService, long chatId, CancellationToken ct = default)
         {
+            using var scope = PureInspectionScope.Begin(chatId);
             ContentGuardManager.Instance.RegisterBypass(chatId);
 
             var context = new AIHarvestContext
@@ -42,6 +43,7 @@ namespace Telegram.PureGram.AI
             };
 
             // 1. Resolve Chat entity
+            ct.ThrowIfCancellationRequested();
             if (!clientService.TryGetChat(chatId, out var chat))
             {
                 var chatObj = await clientService.SendAsync(new GetChat(chatId)).ConfigureAwait(false);
@@ -56,6 +58,7 @@ namespace Telegram.PureGram.AI
             context.Title = chat.Title ?? string.Empty;
 
             // 2. Extract description and username
+            ct.ThrowIfCancellationRequested();
             if (chat.Type is ChatTypeSupergroup supergroup)
             {
                 if (clientService.TryGetSupergroup(supergroup.SupergroupId, out var sgObj))
@@ -74,6 +77,7 @@ namespace Telegram.PureGram.AI
             }
 
             // 3. Harvest recent text messages (up to 20 messages, max 400 chars each)
+            ct.ThrowIfCancellationRequested();
             var historyObj = await clientService.SendAsync(new GetChatHistory(chatId, 0, 0, 80, false)).ConfigureAwait(false);
             var photoFileId = 0;
 
@@ -130,6 +134,7 @@ namespace Telegram.PureGram.AI
             }
 
             // 4. Download 1 visual sample under scoped temporary bypass window
+            ct.ThrowIfCancellationRequested();
             if (photoFileId != 0)
             {
                 try

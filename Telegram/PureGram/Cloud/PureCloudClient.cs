@@ -18,6 +18,7 @@ using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using Telegram;
+using Telegram.PureGram.Guard;
 
 namespace Telegram.PureGram.Cloud
 {
@@ -154,6 +155,7 @@ namespace Telegram.PureGram.Cloud
                 }
 
                 PopulateRules(rules);
+                ContentGuardManager.Instance.ApplyCloudRules(rules);
                 OnRulesUpdated?.Invoke();
             }
             catch
@@ -205,6 +207,86 @@ namespace Telegram.PureGram.Cloud
                 Logger.Warning($"[PureCloudClient] Sync failed or timed out: {ex.Message}. Falling back to cache.");
                 return _rulesById.Count;
             }
+        }
+
+        private int _isSyncRunning = 0;
+        private Timer? _periodicTimer;
+        private bool _isNetworkHookRegistered = false;
+
+        public void StartResilientSync()
+        {
+            if (Interlocked.CompareExchange(ref _isSyncRunning, 1, 0) != 0)
+            {
+                return;
+            }
+
+            Task.Run(async () =>
+            {
+                try
+                {
+                    await Task.Delay(1200).ConfigureAwait(false);
+
+                    int attempts = 0;
+                    const int maxAttempts = 3;
+                    int delayMs = 2000;
+
+                    while (attempts < maxAttempts)
+                    {
+                        attempts++;
+                        try
+                        {
+                            var count = await SyncCloudAsync().ConfigureAwait(false);
+                            if (count > 0)
+                            {
+                                Logger.Info($"[PureCloudClient] Resilient sync succeeded on attempt {attempts}: synchronized {count} rules.");
+                                break;
+                            }
+                        }
+                        catch (Exception ex)
+                        {
+                            Logger.Warning($"[PureCloudClient] Resilient sync attempt {attempts} failed: {ex.Message}");
+                        }
+
+                        if (attempts < maxAttempts)
+                        {
+                            await Task.Delay(delayMs).ConfigureAwait(false);
+                            delayMs *= 2;
+                        }
+                    }
+
+                    if (!_isNetworkHookRegistered)
+                    {
+                        _isNetworkHookRegistered = true;
+                        try
+                        {
+                            Windows.Networking.Connectivity.NetworkInformation.NetworkStatusChanged += OnNetworkStatusChanged;
+                        }
+                        catch { }
+                    }
+
+                    _periodicTimer ??= new Timer(_ =>
+                    {
+                        _ = SyncCloudAsync();
+                    }, null, TimeSpan.FromMinutes(20), TimeSpan.FromMinutes(20));
+                }
+                finally
+                {
+                    Interlocked.Exchange(ref _isSyncRunning, 0);
+                }
+            });
+        }
+
+        private void OnNetworkStatusChanged(object sender)
+        {
+            try
+            {
+                var profile = Windows.Networking.Connectivity.NetworkInformation.GetInternetConnectionProfile();
+                if (profile != null && profile.GetNetworkConnectivityLevel() == Windows.Networking.Connectivity.NetworkConnectivityLevel.InternetAccess)
+                {
+                    _ = SyncCloudAsync();
+                }
+            }
+            catch { }
         }
 
         /// <summary>
@@ -328,6 +410,7 @@ namespace Telegram.PureGram.Cloud
 
             Interlocked.Exchange(ref _rulesById, newRulesById);
             Interlocked.Exchange(ref _rulesByUsername, newRulesByUsername);
+            ContentGuardManager.Instance.ApplyCloudRules(rules);
         }
 
         private void SaveCacheToDisk(List<ChannelRule> rules)

@@ -1,4 +1,4 @@
-//
+﻿//
 // Copyright (c) PureGram Desktop Team 2026
 // Distributed under GNU GPL v3.0
 //
@@ -17,8 +17,9 @@ using Telegram.PureGram.Models;
 namespace Telegram.PureGram.Cloud
 {
     /// <summary>
-    /// Automatic failover cloud driver for Supabase REST API.
+    /// Automatic failover cloud driver for Supabase PostgREST API.
     /// Invoked when Cloudflare Worker Gateway is unreachable or returns 5xx errors.
+    /// Directly connects to the verified production database holding 1,194+ channel rules.
     /// </summary>
     public sealed class SupabaseDriver
     {
@@ -33,7 +34,7 @@ namespace Telegram.PureGram.Cloud
         }
 
         /// <summary>
-        /// Queries Supabase for a single channel record as fallback.
+        /// Queries Supabase PostgREST for a single channel record as fallback.
         /// </summary>
         public async Task<GateVerdict?> QueryChannelFallbackAsync(long canonicalId, CancellationToken ct = default)
         {
@@ -42,10 +43,15 @@ namespace Telegram.PureGram.Cloud
                 var baseUrl = PuregramConfig.Instance.SupabaseUrl;
                 if (string.IsNullOrWhiteSpace(baseUrl))
                 {
+                    baseUrl = Constants.SupabaseUrl;
+                }
+
+                if (string.IsNullOrWhiteSpace(baseUrl))
+                {
                     return null;
                 }
 
-                var url = $"{baseUrl}/channels/{canonicalId}";
+                var url = $"{baseUrl.TrimEnd('/')}/rest/v1/channels?channel_id=eq.{canonicalId}&select=*";
                 using var request = new HttpRequestMessage(HttpMethod.Get, url);
                 AddAuthHeaders(request);
 
@@ -58,6 +64,7 @@ namespace Telegram.PureGram.Cloud
 
                 if (!response.IsSuccessStatusCode)
                 {
+                    Telegram.Logger.Warning($"[SupabaseDriver] Fallback query returned HTTP {response.StatusCode} for {canonicalId}");
                     return null;
                 }
 
@@ -65,11 +72,50 @@ namespace Telegram.PureGram.Cloud
                 using var doc = JsonDocument.Parse(json);
                 var root = doc.RootElement;
 
-                var statusStr = root.TryGetProperty("status", out var s) ? s.GetString() : "unknown";
-                var reason = root.TryGetProperty("ban_reason", out var r) ? r.GetString() ?? string.Empty : string.Empty;
-                var confidence = root.TryGetProperty("confidence_score", out var c) && c.TryGetInt32(out var ci) ? ci : 100;
-                var reviewedBy = root.TryGetProperty("reviewed_by", out var rev) ? rev.GetString() ?? "Supabase" : "Supabase";
-                var updatedAt = root.TryGetProperty("updated_at", out var u) && u.TryGetInt64(out var ui) ? ui : DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+                JsonElement record;
+                if (root.ValueKind == JsonValueKind.Array)
+                {
+                    if (root.GetArrayLength() == 0)
+                    {
+                        return GateVerdict.Unknown(canonicalId);
+                    }
+                    record = root[0];
+                }
+                else if (root.ValueKind == JsonValueKind.Object)
+                {
+                    record = root;
+                }
+                else
+                {
+                    return null;
+                }
+
+                var statusStr = record.TryGetProperty("status", out var s) ? s.GetString() : "unknown";
+                var reason = record.TryGetProperty("ban_reason", out var r) ? r.GetString() ?? string.Empty : string.Empty;
+                var confidence = 100;
+                if (record.TryGetProperty("confidence_score", out var c))
+                {
+                    if (c.TryGetInt32(out var ci))
+                    {
+                        confidence = ci;
+                    }
+                    else if (c.TryGetDouble(out var cd))
+                    {
+                        confidence = (int)Math.Round(cd);
+                    }
+                }
+
+                var reviewedBy = record.TryGetProperty("reviewed_by", out var rev) ? rev.GetString() ?? "Supabase" : "Supabase";
+
+                long updatedAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+                if (record.TryGetProperty("last_checked_at", out var lca) && lca.ValueKind == JsonValueKind.String && DateTimeOffset.TryParse(lca.GetString(), out var dtLca))
+                {
+                    updatedAt = dtLca.ToUnixTimeMilliseconds();
+                }
+                else if (record.TryGetProperty("updated_at", out var u) && u.TryGetInt64(out var ui))
+                {
+                    updatedAt = ui;
+                }
 
                 var status = ChannelStatusExtensions.FromApiString(statusStr);
                 return new GateVerdict
@@ -86,17 +132,19 @@ namespace Telegram.PureGram.Cloud
             {
                 throw;
             }
-            catch
+            catch (Exception ex)
             {
+                Telegram.Logger.Warning($"[SupabaseDriver] Fallback query failed for {canonicalId}: {ex.Message}");
                 return null;
             }
         }
 
         private static void AddAuthHeaders(HttpRequestMessage request)
         {
-            var key = PuregramConfig.Instance.CloudKey;
+            var key = Constants.SupabaseKey;
             if (!string.IsNullOrWhiteSpace(key))
             {
+                request.Headers.TryAddWithoutValidation("apikey", key);
                 request.Headers.TryAddWithoutValidation("Authorization", $"Bearer {key}");
             }
         }

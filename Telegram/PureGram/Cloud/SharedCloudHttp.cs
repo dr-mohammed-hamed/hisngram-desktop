@@ -23,7 +23,7 @@ namespace Telegram.PureGram.Cloud
 
             var client = new HttpClient(handler)
             {
-                Timeout = TimeSpan.FromSeconds(8)
+                Timeout = TimeSpan.FromSeconds(30)
             };
 
             client.DefaultRequestHeaders.UserAgent.ParseAdd("PureGram-Desktop/1.0");

@@ -1,4 +1,4 @@
-//
+﻿//
 // Copyright (c) PureGram Desktop Team 2026
 // Distributed under GNU GPL v3.0
 //
@@ -136,10 +136,17 @@ namespace Telegram.PureGram.Cloud
                 AddAuthHeaders(request);
 
                 using var response = await _httpClient.SendAsync(request, HttpCompletionOption.ResponseContentRead, ct).ConfigureAwait(false);
-                return response.IsSuccessStatusCode;
+                if (!response.IsSuccessStatusCode)
+                {
+                    Telegram.Logger.Warning($"[CloudflareDriver] Failed to publish scan result for {canonicalId}: HTTP {response.StatusCode}");
+                    return false;
+                }
+
+                return true;
             }
-            catch
+            catch (Exception ex)
             {
+                Telegram.Logger.Warning($"[CloudflareDriver] Exception publishing scan result for {canonicalId}: {ex.Message}");
                 return false;
             }
         }

@@ -2012,6 +2012,7 @@
     <Compile Include="PureGram\Models\ChannelScanResult.cs" />
     <Compile Include="PureGram\Models\GateVerdict.cs" />
     <Compile Include="PureGram\Models\PuregramVerdictChangedEvent.cs" />
+    <Compile Include="PureGram\Guard\PureInspectionScope.cs" />
     <Compile Include="PureGram\Guard\PuregramFileOriginTracker.cs" />
     <Compile Include="PureGram\Guard\PuregramStreamInterceptor.cs" />
     <Compile Include="PureGram\Guard\PuregramSearchGate.cs" />
@@ -2019,6 +2020,7 @@
     <Compile Include="PureGram\AI\AIChannelFetcher.cs" />
     <Compile Include="PureGram\AI\AIBotFetcher.cs" />
     <Compile Include="PureGram\AI\AIChannelAnalyzer.cs" />
+    <Compile Include="PureGram\ViewModels\PuregramGateViewModel.cs" />
     <Compile Include="PureGram\UI\PuregramGateOverlay.xaml.cs">
       <DependentUpon>PuregramGateOverlay.xaml</DependentUpon>
     </Compile>

@@ -46,6 +46,7 @@ namespace Telegram.PureGram.Guard
         /// <summary>
         /// Resolves the canonical ID for a TDLib Chat entity.
         /// Returns 0 for regular 1-to-1 human chats which are exempt from channel blocking.
+        /// Returns privateChat.UserId if the user entity is not yet loaded to enforce Fail-Closed.
         /// </summary>
         public static long CanonicalIdForChat(Chat? chat, IClientService? clientService = null)
         {
@@ -81,9 +82,11 @@ namespace Telegram.PureGram.Guard
                         {
                             return user.Id;
                         }
+                        // Regular human private chat is exempt from channel-level access gate
+                        return 0;
                     }
-                    // Regular human private chat is exempt from channel-level access gate
-                    return 0;
+                    // Amendment 1: If user is not yet loaded in cache, return UserId to enforce Fail-Closed SYNCING
+                    return privateChat.UserId;
 
                 case ChatTypeSecret:
                     // Secret chat is exempt
@@ -126,8 +129,26 @@ namespace Telegram.PureGram.Guard
                 }
                 else
                 {
-                    // If user is not yet loaded, allow provisional pass-through for private chats
-                    return GateVerdict.Allow(chat.Id, "محادثة شخصية");
+                    // Amendment 1: Fail-Closed absolute! If user is not yet loaded in cache, mark as SYNCING
+                    // and trigger fast background query to load user entity. Never open by default.
+                    clientService?.Send(new GetUser(privateChat.UserId), res =>
+                    {
+                        if (res is User u)
+                        {
+                            if (u.Type is UserTypeBot)
+                            {
+                                if (ContentGuardManager.Instance.Decide(u.Id) == ChannelStatus.UNKNOWN)
+                                {
+                                    ContentGuardManager.Instance.ApplyVerdict(u.Id, ChannelStatus.REVIEW, "تم جلب بيانات المستخدم", 100, null, persist: false);
+                                }
+                            }
+                            else
+                            {
+                                ContentGuardManager.Instance.ApplyVerdict(u.Id, ChannelStatus.ALLOWED, "تم جلب بيانات المستخدم", 100, null, persist: false);
+                            }
+                        }
+                    });
+                    return GateVerdict.Syncing(privateChat.UserId);
                 }
             }
 
@@ -172,6 +193,14 @@ namespace Telegram.PureGram.Guard
                 {
                     ContentGuardManager.Instance.ApplyVerdict(canonicalId, ChannelStatus.REVIEW, keywordHit.Reason, keywordHit.Confidence, publicUsername, persist: true);
                     return GateVerdict.Review(canonicalId, keywordHit.Reason, keywordHit.Confidence, keywordHit.ReviewedBy);
+                }
+
+                // Dual-Check Defense: check PureCloudClient cache before falling back to UNKNOWN
+                if (Telegram.PureGram.Cloud.PureCloudClient.Instance.TryGetRule(canonicalId, publicUsername, out var cloudRule))
+                {
+                    var resolvedStatus = ChannelStatusExtensions.FromApiString(cloudRule.Status);
+                    ContentGuardManager.Instance.ApplyVerdict(canonicalId, resolvedStatus, cloudRule.BanReason, 100, cloudRule.Username, persist: true);
+                    return ContentGuardManager.Instance.GetVerdict(canonicalId);
                 }
 
                 // Trigger background live query from Cloudflare D1

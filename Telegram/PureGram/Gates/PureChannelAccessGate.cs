@@ -282,7 +282,7 @@ namespace Telegram.PureGram.Gates
                 {
                     return GateDecision.BlockedExplicit;
                 }
-                if (canonicalId > 0 && guardStatus == ChannelStatus.ALLOWED)
+                if (guardStatus == ChannelStatus.ALLOWED)
                 {
                     return GateDecision.Allowed;
                 }
@@ -390,7 +390,7 @@ namespace Telegram.PureGram.Gates
             {
                 long chatId = 0;
                 if (parameter is long id) chatId = id;
-                else if (parameter is ViewModels.ChatMessageTopic topic) chatId = topic.ChatId;
+                else if (parameter is Telegram.ViewModels.ChatMessageTopic topic) chatId = topic.ChatId;
                 else if (parameter is Chat c) chatId = c.Id;
 
                 if (chatId != 0 && IsChatInScope(chatId) && !IsChatAllowed(chatId))
@@ -600,6 +600,25 @@ namespace Telegram.PureGram.Gates
 
             if (function is DownloadFile downloadFile && IsFileRestricted(downloadFile.FileId))
             {
+                var authId = PureInspectionScope.CurrentAuthorizedId;
+                if (authId != 0)
+                {
+                    long originChatId = 0;
+                    if (_restrictedFileIds.TryGetValue(downloadFile.FileId, out var directChatId))
+                    {
+                        originChatId = directChatId;
+                    }
+                    else if (PuregramFileOriginTracker.TryGetPeer(downloadFile.FileId, out var peerId))
+                    {
+                        originChatId = peerId;
+                    }
+
+                    if (originChatId == authId || (originChatId != 0 && ChannelAccessGate.ToCanonicalId(originChatId, true) == ChannelAccessGate.ToCanonicalId(authId, true)))
+                    {
+                        return false;
+                    }
+                }
+
                 result = new Error(403, "File download blocked by PureGram security gate");
                 return true;
             }
