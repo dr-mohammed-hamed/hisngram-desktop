@@ -1,4 +1,4 @@
-﻿//
+//
 // Copyright (c) Fela Ameghino 2015-2026
 //
 // Distributed under the GNU General Public License v3.0. (See accompanying
@@ -46,10 +46,10 @@ namespace Telegram.Streams
         // by the reader, read on the thread updates arrive on.
         private long _requestedEnd;
 
-        private bool _closed;
+        private volatile bool _closed;
 
         // Null while closed. Under _stateLock.
-        private FileReadLease _lease;
+        private volatile FileReadLease _lease;
 
         private long _fileToken;
 
@@ -178,11 +178,14 @@ namespace Telegram.Streams
                     //
                     // Both are unsigned, so the subtraction is floored rather than allowed
                     // to wrap, in case the clock is read either side of an adjustment.
-                    var elapsed = Logger.TickCount - started;
+                    if (bytesRead > 0)
+                    {
+                        var elapsed = Logger.TickCount - started;
 
-                    _prefetch?.Advance(count,
-                        TimeSpan.FromMilliseconds(elapsed > waited ? elapsed - waited : 0),
-                        DownloadBitsPerSecond);
+                        _prefetch?.Advance(count,
+                            TimeSpan.FromMilliseconds(elapsed > waited ? elapsed - waited : 0),
+                            DownloadBitsPerSecond);
+                    }
                     return;
                 }
 
@@ -239,7 +242,8 @@ namespace Telegram.Streams
 
         private long CalculateDownloadedBytes()
         {
-            if (_closed)
+            var lease = _lease;
+            if (_closed || (lease != null && lease.IsPreempted))
             {
                 return -1;
             }
@@ -287,7 +291,8 @@ namespace Telegram.Streams
         {
             lock (_stateLock)
             {
-                if (_closed || _file.Local.IsDownloadingCompleted || _offset >= _file.Size - 1)
+                var lease = _lease;
+                if (_closed || (lease != null && lease.IsPreempted) || _file.Local.IsDownloadingCompleted || _offset >= _file.Size - 1)
                 {
                     return false;
                 }
@@ -393,11 +398,11 @@ namespace Telegram.Streams
                 // Not taken in the constructor: a source can be created and dropped without ever
                 // being read, and only Close gives a lease back. Readers open the source before
                 // reading, and again to replay it, having closed it at the end.
-                _lease ??= _clientService.OpenFileRead(_file.Id, _rank, _rank == FileReadRank.Preload ? Close : null);
+                _lease ??= _clientService.OpenFileRead(_file.Id, _rank, Close);
 
-                // Nothing a preload asks for is sent while the file plays, so its reads would
-                // only wait out their timeout.
-                outranked = _rank == FileReadRank.Preload && _lease.IsPreempted;
+                // Nothing a preempted/outranked lease asks for is sent, so close immediately
+                // to avoid waiting out timeouts.
+                outranked = _lease.IsPreempted;
             }
 
             if (outranked)
@@ -433,8 +438,11 @@ namespace Telegram.Streams
                 // reader is left: the last window it asked for would otherwise keep fetching
                 // ahead of a video nobody is watching. Sources serving one ranged request each
                 // leave it to whoever else is reading the file.
-                _clientService.CloseFileRead(_lease, _streaming);
-                _lease = null;
+                if (_lease != null)
+                {
+                    _clientService.CloseFileRead(_lease, _streaming);
+                    _lease = null;
+                }
 
                 _event.Set();
             }

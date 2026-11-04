@@ -40,6 +40,23 @@ namespace Telegram.PureGram.Config
             catch
             {
                 // Unpackaged fallback: ApplicationData.Current throws InvalidOperationException without package identity
+                try
+                {
+                    var configPath = System.IO.Path.Combine(AppPaths.LocalPath, "puregram_key.cfg");
+                    if (System.IO.File.Exists(configPath))
+                    {
+                        using (var stream = new System.IO.FileStream(configPath, System.IO.FileMode.Open, System.IO.FileAccess.Read, System.IO.FileShare.ReadWrite))
+                        using (var reader = new System.IO.StreamReader(stream, System.Text.Encoding.UTF8))
+                        {
+                            var fileKey = reader.ReadToEnd()?.Trim();
+                            if (!string.IsNullOrWhiteSpace(fileKey))
+                            {
+                                return fileKey;
+                            }
+                        }
+                    }
+                }
+                catch { }
             }
 
             return Constants.CloudKey ?? string.Empty;
@@ -85,7 +102,27 @@ namespace Telegram.PureGram.Config
                     }
                     catch
                     {
-                        // Unpackaged fallback: safe in-memory storage without throwing InvalidOperationException
+                        // Unpackaged fallback: persist to local config file in AppPaths.LocalPath
+                        try
+                        {
+                            var localPath = AppPaths.LocalPath;
+                            if (!System.IO.Directory.Exists(localPath))
+                            {
+                                System.IO.Directory.CreateDirectory(localPath);
+                            }
+
+                            var configPath = System.IO.Path.Combine(localPath, "puregram_key.cfg");
+                            var tempPath = configPath + ".tmp";
+                            using (var stream = new System.IO.FileStream(tempPath, System.IO.FileMode.Create, System.IO.FileAccess.Write, System.IO.FileShare.ReadWrite))
+                            using (var writer = new System.IO.StreamWriter(stream, System.Text.Encoding.UTF8))
+                            {
+                                writer.Write(_cloudKey);
+                            }
+
+                            System.IO.File.Copy(tempPath, configPath, true);
+                            try { System.IO.File.Delete(tempPath); } catch { }
+                        }
+                        catch { }
                     }
                 }
             }

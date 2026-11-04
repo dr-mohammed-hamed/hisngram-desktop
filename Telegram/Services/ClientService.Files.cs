@@ -500,6 +500,11 @@ namespace Telegram.Services
         /// </param>
         public void CloseFileRead(FileReadLease lease, bool cancel)
         {
+            if (lease == null)
+            {
+                return;
+            }
+
             lock (_downloadsLock)
             {
                 if (lease.IsClosed)
