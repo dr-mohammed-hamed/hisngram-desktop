@@ -1,4 +1,4 @@
-//
+﻿//
 // Copyright (c) Fela Ameghino 2015-2026
 //
 // Distributed under the GNU General Public License v3.0. (See accompanying
@@ -8,6 +8,7 @@
 using System;
 using System.IO;
 using System.Linq;
+using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.UI.Dispatching;
@@ -35,13 +36,75 @@ namespace Telegram
     /// dropped. Hence DISABLE_XAML_GENERATED_MAIN, and hence the body below is the generated one
     /// verbatim apart from the four calls.
     /// </summary>
-    public static class Program
+    public static partial class Program
     {
         private static DispatcherQueue _dispatcher;
+        private static IntPtr _hActCtx = IntPtr.Zero;
+        private static IntPtr _actCtxCookie = IntPtr.Zero;
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct ACTCTXW
+        {
+            public int cbSize;
+            public uint dwFlags;
+            public IntPtr lpSource;
+            public ushort wProcessorArchitecture;
+            public ushort wLangId;
+            public IntPtr lpAssemblyDirectory;
+            public IntPtr lpResourceName;
+            public IntPtr lpApplicationName;
+            public IntPtr hModule;
+        }
+
+        [LibraryImport("kernel32.dll", SetLastError = true)]
+        private static unsafe partial IntPtr CreateActCtxW(ACTCTXW* pActCtx);
+
+        [LibraryImport("kernel32.dll", SetLastError = true)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static partial bool ActivateActCtx(IntPtr hActCtx, out IntPtr lpCookie);
+
+        public static unsafe void EnsureActivationContext()
+        {
+            try
+            {
+                if (_hActCtx == IntPtr.Zero)
+                {
+                    var processPath = Environment.ProcessPath;
+                    if (string.IsNullOrEmpty(processPath))
+                    {
+                        return;
+                    }
+
+                    fixed (char* pSource = processPath)
+                    {
+                        var actCtx = new ACTCTXW
+                        {
+                            cbSize = sizeof(ACTCTXW),
+                            dwFlags = 0x00000008, // ACTCTX_FLAG_RESOURCE_NAME_VALID
+                            lpSource = (IntPtr)pSource,
+                            lpResourceName = (IntPtr)1 // MAKEINTRESOURCEW(1)
+                        };
+
+                        _hActCtx = CreateActCtxW(&actCtx);
+                    }
+                }
+
+                if (_hActCtx != (IntPtr)(-1) && _hActCtx != IntPtr.Zero && _actCtxCookie == IntPtr.Zero)
+                {
+                    ActivateActCtx(_hActCtx, out _actCtxCookie);
+                }
+            }
+            catch
+            {
+                // Fall back gracefully if running in packaged mode
+            }
+        }
 
         [STAThread]
         static void Main(string[] args)
         {
+            EnsureActivationContext();
+
             WinRT.ComWrappersSupport.InitializeComWrappers();
 
             // One instance, which the UWP app model gave the other flavours for free and this one
@@ -74,6 +137,8 @@ namespace Telegram
 
             Application.Start(p =>
             {
+                EnsureActivationContext();
+
                 _dispatcher = DispatcherQueue.GetForCurrentThread();
 
                 var context = new DispatcherQueueSynchronizationContext(_dispatcher);

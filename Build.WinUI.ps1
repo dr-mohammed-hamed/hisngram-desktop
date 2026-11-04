@@ -251,6 +251,22 @@ if ($Unpackaged) {
 
     Copy-Item (Join-Path $crt[0].FullName '*.dll') $publish -Force
 
+    # Copy native dependencies for tdjson and vcpkg in unpackaged mode
+    $zDll = Join-Path $PSScriptRoot 'tdlib_win_x64\runtimes\win-x64\native\z.dll'
+    if (Test-Path $zDll) {
+        Copy-Item $zDll $publish -Force
+    }
+
+    $appDll = "C:\Windows\SystemApps\MicrosoftWindows.Client.FileExp_cw5n1h2txyewy\vcruntime140_app.dll"
+    if (Test-Path $appDll) {
+        Copy-Item $appDll $publish -Force
+    } else {
+        $sdkDll = "C:\Program Files (x86)\MSBuild\15.0\.Net\.NetNative\15.0.24211\x64\ilc\lib\MSCRT\vcruntime140_app.dll"
+        if (Test-Path $sdkDll) {
+            Copy-Item $sdkDll $publish -Force
+        }
+    }
+
     # In app\ with everything else; the app copies it out to the root before running it.
     Copy-Item (Join-Path $PSScriptRoot "$Platform\$Configuration\Updater.exe") $publish -Force
 
