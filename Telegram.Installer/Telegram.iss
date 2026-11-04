@@ -18,10 +18,10 @@
   #define OutputDir "."
 #endif
 
-#define AppName "Telegram for Windows (Unigram)"
+#define AppName "PureGram Desktop"
 ; Toast.RegisterApplication's, which the app sets on its process: the shortcuts must carry the same
 ; one, or a pinned shortcut and the running window are two taskbar buttons.
-#define AppUserModelId "TelegramFZ-LLC.Windows"
+#define AppUserModelId "PureGram.Desktop"
 #define LinkProgId AppUserModelId + ".Link"
 
 [Setup]
@@ -30,11 +30,14 @@ AppId={{A3996223-6B78-4784-9615-A466F009E4C6}
 AppName={#AppName}
 AppVersion={#AppVersion}
 AppVerName={#AppName}
-AppPublisher=Telegram FZ-LLC
+AppPublisher=Dr mohammed hamed
+VersionInfoCompany=Dr mohammed hamed
+VersionInfoDescription={#AppName} Setup
+VersionInfoCopyright=Copyright (C) 2026 Dr mohammed hamed
 VersionInfoVersion={#AppVersion}
 
 ; Fixed, because AppPaths keeps LocalState, LocalCache and TempState under the same root.
-DefaultDirName={localappdata}\TelegramFZ-LLC.Windows
+DefaultDirName={localappdata}\PureGram
 PrivilegesRequired=lowest
 
 ; There is nothing to ask: the folder is fixed, the shortcuts are always made and the app picks its
@@ -66,10 +69,13 @@ CloseApplications=force
 RestartApplications=no
 
 OutputDir={#OutputDir}
-OutputBaseFilename=Telegram-{#AppVersion}-{#Arch}-setup
+OutputBaseFilename=PureGram-{#AppVersion}-{#Arch}-setup
 SetupIconFile=Telegram.ico
-Compression=lzma2/max
+Compression=lzma2/ultra64
 SolidCompression=yes
+LZMAUseSeparateProcess=yes
+LZMADictionarySize=65536
+LZMANumBlockThreads=6
 WizardStyle=modern windows11 dynamic hidebevels includetitlebar
 ; The light style is off-white unless told otherwise.
 WizardBackColor=white

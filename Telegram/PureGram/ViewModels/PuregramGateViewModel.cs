@@ -29,8 +29,8 @@ namespace Telegram.PureGram.ViewModels
     /// </summary>
     public sealed class PuregramGateViewModel : BindableBase, IDisposable
     {
-        private static readonly SolidColorBrush s_fallbackBlack = new(Windows.UI.Colors.Black);
-        private static readonly SolidColorBrush s_fallbackWhite = new(Windows.UI.Colors.White);
+        private static readonly SolidColorBrush s_fallbackBlack = new(Colors.Black);
+        private static readonly SolidColorBrush s_fallbackWhite = new(Colors.White);
         private GateVerdict? _currentVerdict;
         private IClientService? _clientService;
         private INavigationService? _navigationService;
@@ -359,23 +359,26 @@ namespace Telegram.PureGram.ViewModels
             }
         }
 
-        public void BeginOnUIThread(Windows.System.DispatcherQueueHandler action)
+        public void BeginOnUIThread(Action action)
         {
             var dispatcher = _navigationService?.Dispatcher
                 ?? WindowContext.Active?.Dispatcher
                 ?? WindowContext.Main?.Dispatcher
-                ?? WindowContext.Current?.Dispatcher;
+                ?? WindowContext.Current?.Dispatcher
+                ?? BootStrapper.Current?.Dispatcher;
 
             if (dispatcher != null)
             {
-                dispatcher.Dispatch(action);
+                dispatcher.Dispatch(() => action());
             }
             else
             {
-                var coreDispatcher = Windows.ApplicationModel.Core.CoreApplication.MainView?.CoreWindow?.Dispatcher;
-                if (coreDispatcher != null)
+                try
                 {
-                    _ = coreDispatcher.RunAsync(Windows.UI.Core.CoreDispatcherPriority.Normal, () => action());
+                    action();
+                }
+                catch
+                {
                 }
             }
         }
