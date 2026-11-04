@@ -33,6 +33,7 @@ using Windows.UI.Xaml.Controls;
 using Windows.UI.Xaml.Controls.Primitives;
 using Windows.UI.Xaml.Hosting;
 using Windows.UI.Xaml.Input;
+using Windows.UI.Xaml.Media.Animation;
 using Windows.UI.Xaml.Navigation;
 
 namespace Telegram.Views.Popups
@@ -1099,7 +1100,7 @@ namespace Telegram.Views.Popups
 
     #endregion
 
-    public sealed partial class ChooseChatsPopup : ContentPopup
+    public sealed partial class ChooseChatsPopup : ModalPopup
     {
         public ChooseChatsViewModel ViewModel => DataContext as ChooseChatsViewModel;
 
@@ -1473,7 +1474,7 @@ namespace Telegram.Views.Popups
                 header.ItemTemplate = BootStrapper.Current.Resources["FolderPickerTemplate"] as DataTemplate;
                 header.ContainerContentChanging += Header_ContainerContentChanging;
                 header.Padding = new Thickness(12, 0, 12, 0);
-                header.ItemContainerTransitions = new Windows.UI.Xaml.Media.Animation.TransitionCollection();
+                header.ItemContainerTransitions = new TransitionCollection();
 
                 foreach (var folder in target.OfType<FolderFlag>())
                 {
@@ -1782,6 +1783,7 @@ namespace Telegram.Views.Popups
             }
 
             ShowHideForum(true);
+            DisposeForum();
 
             if (ViewModel.ClientService.IsForum(chat))
             {
@@ -1790,6 +1792,14 @@ namespace Telegram.Views.Popups
             else
             {
                 ForumList.ItemsSource = new TopicListViewModel.DirectMessagesChatTopicsCollection(ViewModel.ClientService, ViewModel.Aggregator, null, chat);
+            }
+        }
+
+        private void DisposeForum()
+        {
+            if (ForumList?.ItemsSource is TopicListViewModel.ITopicListCollection collection)
+            {
+                collection.Dispose();
             }
         }
 
@@ -2102,6 +2112,8 @@ namespace Telegram.Views.Popups
             ViewModel.PropertyChanged -= OnPropertyChanged;
             CharacterReceived -= OnCharacterReceived;
             PreviewKeyDown -= OnPreviewKeyDown;
+
+            DisposeForum();
         }
 
         // Enter never reaches CharacterReceived: XAML consumes it as a key before any character
@@ -2184,7 +2196,7 @@ namespace Telegram.Views.Popups
             }
         }
 
-        private async void OnPrimaryButtonClick(ContentDialog sender, ContentDialogButtonClickEventArgs args)
+        private async void OnPrimaryButtonClick(ModalPopup sender, ModalPopupButtonClickEventArgs args)
         {
             ViewModel.Caption = CaptionInput.GetFormattedText();
 
@@ -2215,7 +2227,7 @@ namespace Telegram.Views.Popups
             deferral.Complete();
         }
 
-        private void OnSecondaryButtonClick(ContentDialog sender, ContentDialogButtonClickEventArgs args)
+        private void OnSecondaryButtonClick(ModalPopup sender, ModalPopupButtonClickEventArgs args)
         {
             if (RootGrid.Children[0] is SendMessagesView sendMessages)
             {

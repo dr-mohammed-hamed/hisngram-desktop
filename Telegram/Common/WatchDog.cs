@@ -26,7 +26,6 @@ using Telegram.Navigation;
 using Telegram.Services;
 using Windows.ApplicationModel.Activation;
 using Windows.ApplicationModel.Core;
-using Windows.Storage;
 using Windows.System;
 using Windows.UI.Xaml;
 using Windows.UI.Xaml.Automation.Peers;
@@ -101,8 +100,8 @@ namespace Telegram
             _userId = AppSettings.AnonymousUserId;
             _launchTime = MonotonicUnixTime.Now;
 
-            _crashLog = Path.Combine(ApplicationData.Current.LocalFolder.Path, "crash.id");
-            _reports = Path.Combine(ApplicationData.Current.LocalFolder.Path, "ErrorReports");
+            _crashLog = Path.Combine(AppPaths.LocalPath, "crash.id");
+            _reports = Path.Combine(AppPaths.LocalPath, "ErrorReports");
         }
 
         public static bool HasCrashedInLastSession { get; private set; }
@@ -114,7 +113,12 @@ namespace Telegram
         public static void Initialize()
         {
             NativeUtils.SetFatalErrorCallback(FatalErrorCallback);
+            // Not a UWP-only event: combase raises it from RoReportUnhandledError in a desktop
+            // process too, CoreApplication.Run or not. Hence the exception to the WinUI ban on
+            // CoreApplication, which is about the UWP app model.
+#pragma warning disable RS0030
             CoreApplication.UnhandledErrorDetected += OnUnhandledExceptionDetected;
+#pragma warning restore RS0030
 
             BootStrapper.Current.UnhandledException += OnUnhandledException;
 
@@ -458,7 +462,7 @@ namespace Telegram
                 if (reportId == _lastSessionErrorReportId)
                 {
                     var model = JsonSerializer.Deserialize(report, ErrorJsonContext.Default.ErrorReport);
-                    model.Flags = 1 << 0;
+                    model.Flags |= ErrorReportFlags.Fatal;
                     report = JsonSerializer.Serialize(model, ErrorJsonContext.Default.ErrorReport);
                 }
 
@@ -505,7 +509,11 @@ namespace Telegram
         }
 
         [HandleProcessCorruptedStateExceptions, SecurityCritical]
+#if WINUI3
+        private static void OnUnhandledException(object sender, Microsoft.UI.Xaml.UnhandledExceptionEventArgs args)
+#else
         private static void OnUnhandledException(object sender, Windows.UI.Xaml.UnhandledExceptionEventArgs args)
+#endif
         {
             args.Handled = args.Exception is not LayoutCycleException
                 && args.Exception.HResult != unchecked((int)0x8001010A);
@@ -520,7 +528,7 @@ namespace Telegram
                 return;
             }
 
-            if (AppSettings.Diagnostics.ShowMemoryUsage && Window.Current?.Content?.XamlRoot != null)
+            if (AppSettings.Diagnostics.ShowMemoryUsage && WindowContext.Current?.XamlRoot != null)
             {
                 _ = MessagePopup.ShowAsync(WindowContext.Current.XamlRoot, args.Exception.ToString(), "Unhandled exception", "OK");
             }
@@ -531,13 +539,16 @@ namespace Telegram
         /// still opening - reliably so when the owner is a Hyperlink. It arrives here as a
         /// NotSupportedException, and the app only survives if every visible tooltip is forced
         /// through close/open/close, which is what detaches it from the dead owner.
-        ///
-        /// Window.Current is deliberate: this runs from the app-wide exception handler, with no
-        /// element to resolve a XamlRoot from.
         /// </summary>
         private static void MitigateToolTipCrash()
         {
-            var popups = VisualTreeHelper.GetOpenPopups(Window.Current);
+            var xamlRoot = WindowContext.Current?.XamlRoot;
+            if (xamlRoot == null)
+            {
+                return;
+            }
+
+            var popups = VisualTreeHelper.GetOpenPopupsForXamlRoot(xamlRoot);
 
             foreach (var popup in popups)
             {

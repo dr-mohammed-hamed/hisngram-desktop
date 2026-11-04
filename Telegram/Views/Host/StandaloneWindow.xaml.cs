@@ -11,7 +11,6 @@ using Telegram.Controls;
 using Telegram.Navigation;
 using Telegram.Navigation.Services;
 using Telegram.Services;
-using Windows.ApplicationModel.Core;
 using Windows.UI.Xaml;
 using Windows.UI.Xaml.Controls;
 
@@ -87,15 +86,12 @@ namespace Telegram.Views.Host
 
         private void OnLoaded(object sender, RoutedEventArgs e)
         {
-            InitializeTitleBar();
-
             ShowHideBanner(LifetimeService.Current.Playback);
             LifetimeService.Current.Playback.SourceChanged += OnPlaybackSourceChanged;
         }
 
         private void OnUnloaded(object sender, RoutedEventArgs e)
         {
-            UnloadTitleBar();
             LifetimeService.Current.Playback.SourceChanged -= OnPlaybackSourceChanged;
         }
 
@@ -108,31 +104,18 @@ namespace Telegram.Views.Host
             base.OnWindowClosed();
         }
 
-        private void InitializeTitleBar()
-        {
-            var sender = CoreApplication.GetCurrentView().TitleBar;
-            sender.IsVisibleChanged += OnLayoutMetricsChanged;
-            sender.LayoutMetricsChanged += OnLayoutMetricsChanged;
-
-            OnLayoutMetricsChanged(sender, null);
-        }
-
-        private void UnloadTitleBar()
-        {
-            var sender = CoreApplication.GetCurrentView().TitleBar;
-            sender.IsVisibleChanged -= OnLayoutMetricsChanged;
-            sender.LayoutMetricsChanged -= OnLayoutMetricsChanged;
-        }
-
-        private void OnLayoutMetricsChanged(CoreApplicationViewTitleBar sender, object args)
+        protected override void OnWindowTitleBarChanged()
         {
             try
             {
-                TitleBarrr.ColumnDefinitions[0].Width = new GridLength(Math.Max(sender.SystemOverlayLeftInset, 0), GridUnitType.Pixel);
-                TitleBarrr.ColumnDefinitions[4].Width = new GridLength(Math.Max(sender.SystemOverlayRightInset, 0), GridUnitType.Pixel);
+                var leftInset = Window.SystemOverlayLeftInset;
+                var rightInset = Window.SystemOverlayRightInset;
 
-                Grid.SetColumn(TitleBarLogo, sender.SystemOverlayLeftInset > 0 ? 3 : 1);
-                StateLabel.FlowDirection = sender.SystemOverlayLeftInset > 0
+                TitleBarrr.ColumnDefinitions[0].Width = new GridLength(Math.Max(leftInset, 0), GridUnitType.Pixel);
+                TitleBarrr.ColumnDefinitions[4].Width = new GridLength(Math.Max(rightInset, 0), GridUnitType.Pixel);
+
+                Grid.SetColumn(TitleBarLogo, leftInset > 0 ? 3 : 1);
+                StateLabel.FlowDirection = leftInset > 0
                     ? FlowDirection.RightToLeft
                     : FlowDirection.LeftToRight;
             }

@@ -12,6 +12,7 @@ using System;
 using System.Collections.Generic;
 using System.Numerics;
 using System.Text;
+using Telegram.Common;
 using Telegram.Navigation;
 using Telegram.Services;
 using Windows.Foundation;
@@ -627,7 +628,7 @@ namespace Telegram.Controls
         {
             return _format ??= new CanvasTextFormat
             {
-                FontFamily = FontFamily?.Source ?? string.Empty,
+                FontFamily = AppPaths.GetCanvasFontFamily(FontFamily?.Source) ?? string.Empty,
                 FontSize = (float)FontSize,
                 FontWeight = FontWeight,
                 FontStyle = FontStyle,
@@ -878,7 +879,7 @@ namespace Telegram.Controls
         /// Walks a text layout and hands back one outline per character, at the origin, along with
         /// where in the layout each glyph of it sits.
         /// </summary>
-        private sealed class GlyphOutlineRenderer : ICanvasTextRenderer
+        private sealed partial class GlyphOutlineRenderer : ICanvasTextRenderer
         {
             private readonly ICanvasResourceCreator _device;
             private readonly Compositor _compositor;
@@ -1203,12 +1204,12 @@ namespace Telegram.Controls
         // are not what is typed into.
         private void AmountHost_PointerEntered(object sender, PointerRoutedEventArgs e)
         {
-            WindowContext.SetPointerCursor(PointerCursorType.IBeam);
+            this.SetPointerCursor(PointerCursorType.IBeam);
         }
 
         private void AmountHost_PointerExited(object sender, PointerRoutedEventArgs e)
         {
-            WindowContext.SetPointerCursor(PointerCursorType.Arrow);
+            this.SetPointerCursor(PointerCursorType.Arrow);
         }
 
         #endregion

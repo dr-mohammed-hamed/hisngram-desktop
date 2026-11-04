@@ -8,7 +8,7 @@
 #include "api/video/video_frame.h"
 
 using namespace winrt::Windows::Foundation::Collections;
-using namespace winrt::Windows::UI::Composition;
+using namespace winrt::UIComposition;
 
 namespace winrt::Telegram::Native::Calls::implementation
 {
@@ -20,6 +20,9 @@ namespace winrt::Telegram::Native::Calls::implementation
 
         bool IsMirrored();
         void IsMirrored(bool value);
+
+        bool IsVisible();
+        void IsVisible(bool value);
 
         int32_t PixelWidth();
         int32_t PixelHeight();

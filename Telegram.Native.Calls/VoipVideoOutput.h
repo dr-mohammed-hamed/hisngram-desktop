@@ -19,13 +19,9 @@
 #include "rtc_base/string_utils.h"
 
 #include <winrt/Windows.Storage.h>
-#include <winrt/Windows.System.h>
 
 #include <winrt/Windows.Foundation.h>
 #include <winrt/Windows.UI.h>
-#include <winrt/Windows.UI.Composition.h>
-#include <winrt/Windows.UI.Core.h>
-#include <winrt/Windows.UI.Xaml.h>
 #include <winrt/Windows.Storage.Streams.h>
 #include <winrt/Windows.Graphics.h>
 #include <winrt/Windows.Graphics.DirectX.h>
@@ -34,7 +30,6 @@
 #include <winrt/Windows.Graphics.Imaging.h>
 #include <windows.graphics.interop.h>
 #include <windows.graphics.effects.interop.h>
-#include <windows.ui.composition.interop.h>
 
 #include <d3d11.h>
 #include <d3d11_4.h>
@@ -49,16 +44,15 @@
 #include "../Telegram.Native/Helpers/COMHelper.h"
 
 using namespace winrt::Windows::Foundation::Numerics;
-using namespace winrt::Windows::Graphics::DirectX;
-using namespace winrt::Windows::UI::Composition;
+using namespace winrt::GraphicsDirectX;
+using namespace winrt::UIComposition;
 
 namespace abi
 {
     using namespace ABI::Windows::Foundation;
     using namespace ABI::Windows::Graphics;
-    using namespace ABI::Windows::Graphics::DirectX;
     using namespace ABI::Windows::Graphics::Effects;
-    using namespace ABI::Windows::UI::Composition;
+    using namespace winrt::UICompositionInterop;
 }
 
 DEFINE_GUID(CLSID_YUV420Effect,
@@ -286,7 +280,7 @@ private:
     Compositor m_compositor{ nullptr };
 
     // The compositor's thread, where commits are asked for: see request_commit.
-    winrt::Windows::System::DispatcherQueue m_dispatcherQueue{ nullptr };
+    winrt::UIDispatching::DispatcherQueue m_dispatcherQueue{ nullptr };
 
     // Shared with the commit's completion, which can outlive the queue once a wait times out.
     std::shared_ptr<winrt::handle> m_committed = std::make_shared<winrt::handle>(CreateEventW(nullptr, FALSE, FALSE, nullptr));
@@ -438,7 +432,7 @@ public:
         instance->m_compositor = device.Compositor();
 
         // Created by the first VoipVideoOutput, on the thread that owns the device's compositor.
-        instance->m_dispatcherQueue = winrt::Windows::System::DispatcherQueue::GetForCurrentThread();
+        instance->m_dispatcherQueue = winrt::UIDispatching::DispatcherQueue::GetForCurrentThread();
         instance->start_thread();
         return instance;
     }
@@ -610,11 +604,11 @@ struct VoipVideoOutput : public std::enable_shared_from_this<VoipVideoOutput>, r
 
     winrt::event_token m_renderingDeviceReplaced;
 
-    // The view this output draws into. Nothing is drawn while it is off screen, so its
-    // visibility is watched here rather than plumbed down from the app. Null in the
-    // flavours that have no CoreWindow, where the output simply always draws.
-    winrt::Windows::UI::Core::CoreWindow m_coreWindow{ nullptr };
-    winrt::event_token m_visibilityChanged{};
+    // Drawing into a window that is off screen is not free and buys nothing: the surface
+    // updates are never consumed, and they accumulate in graphics memory - which a user hit
+    // as gigabytes of growth while a call window sat minimized, all of it released the
+    // moment the window came back. Set by the window that owns the output: on the desktop
+    // hosts every window shares one thread, so nothing here can tell which one it is in.
     std::atomic<bool> m_visible{ true };
 
 private:
@@ -634,12 +628,6 @@ public:
     }
 
 private:
-    void OnVisibilityChanged(winrt::Windows::UI::Core::CoreWindow const&,
-        winrt::Windows::UI::Core::VisibilityChangedEventArgs const& args)
-    {
-        m_visible.store(args.Visible(), std::memory_order_relaxed);
-    }
-
     void OnRenderingDeviceReplaced(CompositionGraphicsDevice const&, RenderingDeviceReplacedEventArgs const&)
     {
         std::lock_guard<std::recursive_mutex> guard(m_deviceMutex);
@@ -699,39 +687,12 @@ public:
         m_brush.Stretch(uniformToFill ? CompositionStretch::UniformToFill : CompositionStretch::Uniform);
 
         visual.Brush(m_brush);
-
-        // Drawing into a window that is off screen is not free and buys nothing: the
-        // surface updates are never consumed, and they accumulate in graphics memory -
-        // which a user hit as gigabytes of growth while a call window sat minimized, all
-        // of it released the moment the window came back. Constructed on the view's own
-        // thread, so this is that view's window.
-        try
-        {
-            m_coreWindow = winrt::Windows::UI::Core::CoreWindow::GetForCurrentThread();
-        }
-        catch (...)
-        {
-            m_coreWindow = nullptr;
-        }
-
-        if (m_coreWindow)
-        {
-            m_visible = m_coreWindow.Visible();
-            m_visibilityChanged = m_coreWindow.VisibilityChanged(
-                { this, &VoipVideoOutput::OnVisibilityChanged });
-        }
     }
 
     ~VoipVideoOutput()
     {
         m_disposed = true;
         m_compositionDevice.RenderingDeviceReplaced(m_renderingDeviceReplaced);
-
-        if (m_coreWindow && m_visibilityChanged)
-        {
-            m_coreWindow.VisibilityChanged(m_visibilityChanged);
-            m_visibilityChanged = {};
-        }
 
         std::lock_guard<std::recursive_mutex> deviceGuard(m_deviceMutex);
         winrt::slim_lock_guard const frameGuard(m_frameMutex);

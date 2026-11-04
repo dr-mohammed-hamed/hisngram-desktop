@@ -13,19 +13,16 @@
 #include <unordered_map>
 #include <vector>
 
-#include <SurfaceImage.h>
-#include <TextFormat.h>
-#include <DirectTextLayout.h>
+#include "SurfaceImage.h"
+#include "TextFormat.h"
+#include "DirectTextLayout.h"
 #include "ChatBackgroundPattern.h"
 #include "FreeformGradientSurface.h"
 #include "MessageBubbleNineGrid.h";
 
 #include <winrt/Windows.Foundation.h>
 #include <winrt/Windows.UI.h>
-#include <winrt/Windows.UI.Composition.h>
-#include <winrt/Windows.UI.Xaml.h>
 #include <winrt/Windows.Storage.Streams.h>
-#include <winrt/Windows.System.h>
 #include <winrt/Windows.Graphics.h>
 #include <winrt/Windows.Graphics.DirectX.h>
 #include <winrt/Windows.Graphics.DirectX.Direct3D11.h>
@@ -36,13 +33,13 @@
 
 using namespace concurrency;
 using namespace winrt::Windows::Graphics;
-using namespace winrt::Windows::Graphics::DirectX;
+using namespace winrt::GraphicsDirectX;
 using namespace winrt::Windows::Graphics::DirectX::Direct3D11;
 using namespace winrt::Windows::Graphics::Effects;
 using namespace winrt::Windows::Graphics::Imaging;
 using namespace winrt::Windows::UI;
-using namespace winrt::Windows::UI::Composition;
-using namespace winrt::Windows::UI::Xaml;
+using namespace winrt::UIComposition;
+using namespace winrt::UIXaml;
 using namespace winrt::Windows::Foundation::Collections;
 using namespace winrt::Windows::Foundation::Numerics;
 using namespace winrt::Windows::Storage::Streams;
@@ -51,9 +48,8 @@ namespace abi
 {
     using namespace ABI::Windows::Foundation;
     using namespace ABI::Windows::Graphics;
-    using namespace ABI::Windows::Graphics::DirectX;
     using namespace ABI::Windows::Graphics::Effects;
-    using namespace ABI::Windows::UI::Composition;
+    using namespace winrt::UICompositionInterop;
 }
 
 #define IFACEMETHODIMP2        __override COM_DECLSPEC_NOTHROW HRESULT STDMETHODCALLTYPE
@@ -348,7 +344,7 @@ namespace winrt::Telegram::Native::implementation
 
             // The device is null when a previous attempt to create one failed, which happens while
             // the display driver is still resetting.
-            if (m_d3dDevice == nullptr || FAILED(m_d3dDevice->GetDeviceRemovedReason()))
+            if (m_d3dDevice == nullptr || FAILED(m_d3dDevice->GetDeviceRemovedReason()) || IsAdapterStale())
             {
                 return CreateDeviceResources();
             }
@@ -363,6 +359,8 @@ namespace winrt::Telegram::Native::implementation
 
         CompositionGraphicsDevice CreateGraphicsDevice();
         void ReleaseGraphicsDevice(CompositionGraphicsDevice const& device);
+
+        void Trim();
 
         //static winrt::Telegram::Native::Direct2DDevice Background()
         //{
@@ -419,9 +417,6 @@ namespace winrt::Telegram::Native::implementation
 
         void WaitForCompositorClock();
 
-        bool RequestCommit();
-        bool WaitForCommit(int32_t inFlight, int32_t timeoutMs);
-
         winrt::Telegram::Native::SurfaceImage Create(int32_t pixelWidth, int32_t pixelHeight);
         HRESULT Invalidate(winrt::Telegram::Native::SurfaceImage imageSource, IBuffer buffer);
 
@@ -439,6 +434,7 @@ namespace winrt::Telegram::Native::implementation
     private:
         HRESULT CreateDeviceIndependentResources();
         HRESULT CreateDeviceResources();
+        bool IsAdapterStale();
         HRESULT CreateTextFormat(double fontSize);
 
         void OnDirect3DDeviceLost(DeviceLostHelper const* /* sender */, DeviceLostEventArgs const& /* args */);
@@ -446,11 +442,11 @@ namespace winrt::Telegram::Native::implementation
         // 500 ms, then 1 s, then 2 s after the loss. Only on the view's thread.
         static constexpr int s_recoveryAttempts = 3;
         int m_recoveryAttempt = 0;
-        winrt::Windows::System::DispatcherQueueTimer m_recoveryTimer{ nullptr };
+        winrt::UIDispatching::DispatcherQueueTimer m_recoveryTimer{ nullptr };
         winrt::event_token m_recoveryTick;
 
         void StartRecovery();
-        void OnRecoveryTick(winrt::Windows::System::DispatcherQueueTimer const&, winrt::Windows::Foundation::IInspectable const&);
+        void OnRecoveryTick(winrt::UIDispatching::DispatcherQueueTimer const&, winrt::Windows::Foundation::IInspectable const&);
 
         CompositionDrawingSurface CreateDrawingSurface(SizeInt32 size);
 
@@ -471,11 +467,7 @@ namespace winrt::Telegram::Native::implementation
 
     public:
         Compositor m_compositor;
-        winrt::Windows::System::DispatcherQueue m_dispatcherQueue{ nullptr };
-
-        // The same queue, never cleared: RequestCommit reads it on the flusher's thread, with
-        // nothing ordering that against Close.
-        winrt::Windows::System::DispatcherQueue m_commitQueue{ nullptr };
+        winrt::UIDispatching::DispatcherQueue m_dispatcherQueue{ nullptr };
         CompositionEffectFactory m_alphaMaskFactory;
         CompositionGraphicsDevice m_compositionDevice;
         // Strong, under m_criticalSection: CompositionGraphicsDevice has no IWeakReferenceSource, and
@@ -485,6 +477,8 @@ namespace winrt::Telegram::Native::implementation
         winrt::com_ptr<ID2D1Factory1> m_d2dFactory;
         winrt::com_ptr<ID2D1Device> m_d2dDevice;
         winrt::com_ptr<ID3D11Device> m_d3dDevice;
+        winrt::com_ptr<IDXGIFactory1> m_dxgiFactory;
+        LUID m_adapterLuid{};
         winrt::com_ptr<ID2D1DeviceContext2> m_d2dContext;
         D3D_FEATURE_LEVEL m_featureLevel;
         winrt::com_ptr<IWICImagingFactory2> m_wicFactory;

@@ -7,20 +7,21 @@
 
 using Microsoft.Graphics.Canvas;
 using System;
+using System.Collections.Generic;
 using System.Numerics;
 using System.Threading.Tasks;
 using Telegram.Common;
 using Telegram.Entities;
-using Telegram.Native;
 using Telegram.Native.Media;
 using Telegram.Services;
 using Telegram.Streams;
 using Windows.Foundation;
-using Windows.Graphics.DirectX;
 using Windows.Graphics.Imaging;
 using Windows.UI;
+using Windows.UI.Xaml;
 using Windows.UI.Xaml.Controls;
 using Windows.UI.Xaml.Hosting;
+using Windows.UI.Xaml.Input;
 using Windows.UI.Xaml.Media;
 
 namespace Telegram.Controls
@@ -34,9 +35,41 @@ namespace Telegram.Controls
         private StorageMedia _media;
         private AsyncMediaPlayer _player;
 
+        private bool _shown;
+
+        // Strokes, placed objects and the crop undo as one history, newest last. An entry is null
+        // for a stroke, which the canvas keeps the list of; the object its undo takes away; or the
+        // crop its undo goes back to.
+        private readonly List<object> _undo = new();
+        private readonly List<object> _redo = new();
+
+        // The crop the history last saw, or null until StartHistory.
+        private ImageCropperState _cropState;
+        private int _cropStepTime;
+
+        // A wheel turned notch by notch is one step.
+        private const int CropStepMerge = 600;
+
+        // The video was playing when the eyedropper paused it.
+        private bool _resumeAfterPick;
+
         public MediaEditorSurface()
         {
             InitializeComponent();
+
+            // Seen even when the drawing or an object took the press.
+            AddHandler(PointerPressedEvent, new PointerEventHandler(OnPointerPressed), true);
+        }
+
+        // Nothing the press lands on can hold focus, so it stays wherever it was, which after a
+        // popup closes is outside the editor, and its keys never reach the editor. A text being
+        // written keeps it.
+        private void OnPointerPressed(object sender, PointerRoutedEventArgs e)
+        {
+            if (!Entities.IsEditing)
+            {
+                Cropper.Focus(FocusState.Pointer);
+            }
         }
 
         public AsyncMediaPlayer Player => _player;
@@ -60,6 +93,8 @@ namespace Telegram.Controls
 
         public Color FrameBottomColor => FrameFillBottom?.Color ?? default;
 
+        public StorageMedia Media => _media;
+
         public void Initialize(IClientService clientService, StorageMedia media)
         {
             _media = media;
@@ -69,6 +104,13 @@ namespace Telegram.Controls
             Canvas.Strokes = media.EditState.Strokes;
             Entities.ClientService = clientService;
             Entities.Items = media.EditState.Entities;
+
+            Canvas.StrokeAdded += Canvas_StrokeAdded;
+            Canvas.StrokesChanged += Canvas_StrokesChanged;
+            Entities.EntityCreated += Entities_EntityCreated;
+            Entities.EntityDeleted += Entities_EntityDeleted;
+            Cropper.Changed += Cropper_Changed;
+            Canvas.ColorPicked += Canvas_ColorPicked;
         }
 
         /// <summary>
@@ -90,7 +132,7 @@ namespace Telegram.Controls
             MediaContent.Children.Remove(Layers);
             FrameLayer.Children.Add(Layers);
 
-            LoadFrameColors();
+            Cropper.SourceDecoded += Cropper_SourceDecoded;
         }
 
         // Starts nothing: the host subscribes to the player before Play.
@@ -139,6 +181,13 @@ namespace Telegram.Controls
 
         public void Close()
         {
+            Canvas.StrokeAdded -= Canvas_StrokeAdded;
+            Canvas.StrokesChanged -= Canvas_StrokesChanged;
+            Entities.EntityCreated -= Entities_EntityCreated;
+            Entities.EntityDeleted -= Entities_EntityDeleted;
+            Cropper.Changed -= Cropper_Changed;
+            Canvas.ColorPicked -= Canvas_ColorPicked;
+
             if (_player != null)
             {
                 _player.Close();
@@ -154,6 +203,8 @@ namespace Telegram.Controls
             {
                 Canvas.CancelPick();
                 Entities.IsHitTestVisible = true;
+
+                ResumeAfterPick();
             }
             else if (Entities.IsEditing)
             {
@@ -201,8 +252,103 @@ namespace Telegram.Controls
             }
         }
 
+        /// <summary>
+        /// Starts the eyedropper over what is on screen: a video is paused, so the frame it picks
+        /// from stays the one shown, and plays on once a colour is picked or the pick is put away.
+        /// </summary>
+        public async void BeginPick()
+        {
+            if (_player?.IsPlaying == true)
+            {
+                _player.Pause(true);
+                _resumeAfterPick = true;
+            }
+
+            SoftwareBitmap underlay = null;
+
+            try
+            {
+                underlay = await RenderUnderlayAsync();
+            }
+            catch
+            {
+                // Picked from the strokes alone.
+            }
+
+            Canvas.BeginPick(underlay);
+        }
+
+        // What lies under the canvas, laid out at its size, or null where the blur tool's photo
+        // already is that: the frame as posted, or a video's frame where the player is.
+        private async Task<SoftwareBitmap> RenderUnderlayAsync()
+        {
+            var time = TimeSpan.FromSeconds(_player?.Position ?? 0);
+
+            if (IsFrame)
+            {
+                var generation = new ImageGeneration
+                {
+                    Rectangle = Cropper.CropRectangle,
+                    Rotation = Cropper.Orientation,
+                    Flip = Cropper.Flip,
+                    Angle = Cropper.Angle,
+                    FrameTopColor = FrameTopColor,
+                    FrameBottomColor = FrameBottomColor
+                };
+
+                return await ImageHelper.RenderFrameAsync(_media.File, generation, new Size(FrameLayer.ActualWidth, FrameLayer.ActualHeight), time);
+            }
+            else if (!IsVideo)
+            {
+                return null;
+            }
+
+            // Upright, as the canvas lies over the whole media.
+            using var stream = await ImageHelper.OpenReadAsync(_media.File, time, true);
+
+            var decoder = await BitmapDecoder.CreateAsync(stream);
+            var transform = ImageHelper.ComputeScalingTransformForSourceImage(decoder);
+
+            var bitmap = await decoder.GetSoftwareBitmapAsync(BitmapPixelFormat.Bgra8, BitmapAlphaMode.Premultiplied, transform, ExifOrientationMode.RespectExifOrientation, ColorManagementMode.DoNotColorManage);
+            bitmap.DpiX = 96;
+            bitmap.DpiY = 96;
+
+            return bitmap;
+        }
+
+        private void Canvas_ColorPicked(object sender, PencilColorPickedEventArgs e)
+        {
+            ResumeAfterPick();
+        }
+
+        private void ResumeAfterPick()
+        {
+            if (_resumeAfterPick)
+            {
+                _resumeAfterPick = false;
+                _player?.Pause(false);
+            }
+        }
+
+        /// <summary>
+        /// Where the frame is drawn, in <paramref name="relativeTo"/>'s coordinates.
+        /// </summary>
+        public Rect GetFrameBounds(UIElement relativeTo)
+        {
+            return FrameLayer.TransformToVisual(relativeTo).TransformBounds(new Rect(0, 0, FrameLayer.ActualWidth, FrameLayer.ActualHeight));
+        }
+
         private void Cropper_ViewChanged(object sender, EventArgs e)
         {
+            // The first view is the first layout of the media; see the XAML.
+            if (!_shown)
+            {
+                _shown = true;
+
+                Opacity = 1;
+                IsHitTestVisible = true;
+            }
+
             var transform = Cropper.ContentTransform;
 
             if (IsFrame)
@@ -225,88 +371,27 @@ namespace Telegram.Controls
         }
 
         // Sampled near the top and the bottom of the media, upright, and toned towards the middle
-        // so neither end of the gradient is glaring or muddy.
-        private async void LoadFrameColors()
+        // so neither end of the gradient is glaring or muddy. From the cropper's own decode, which
+        // for a video is its first frame: decoding the media a second time for two pixels cost as
+        // much as showing it.
+        private void Cropper_SourceDecoded(object sender, SoftwareBitmap software)
         {
+            Cropper.SourceDecoded -= Cropper_SourceDecoded;
+
             try
             {
-                var colors = IsVideo
-                    ? await GetVideoColorsAsync()
-                    : await GetPhotoColorsAsync();
+                using var bitmap = CanvasBitmap.CreateFromSoftwareBitmap(ElementComposition.GetSharedDevice(), software);
 
-                if (colors != null)
-                {
-                    FrameFillTop.Color = AdaptFrameColor(colors[0]);
-                    FrameFillBottom.Color = AdaptFrameColor(colors[1]);
-                }
+                var width = software.PixelWidth;
+                var height = software.PixelHeight;
+
+                FrameFillTop.Color = AdaptFrameColor(bitmap.GetPixelColors(width / 2, (int)(height * 0.1), 1, 1)[0]);
+                FrameFillBottom.Color = AdaptFrameColor(bitmap.GetPixelColors(width / 2, (int)(height * 0.9), 1, 1)[0]);
             }
             catch
             {
                 // The frame stays black.
             }
-        }
-
-        private async Task<Color[]> GetPhotoColorsAsync()
-        {
-            using var stream = await ImageHelper.OpenReadAsync(_media.File);
-
-            var decoder = await BitmapDecoder.CreateAsync(stream);
-            var transform = ImageHelper.ComputeScalingTransformForSourceImage(decoder, 240);
-
-            using var software = await decoder.GetSoftwareBitmapAsync(BitmapPixelFormat.Bgra8, BitmapAlphaMode.Premultiplied, transform, ExifOrientationMode.RespectExifOrientation, ColorManagementMode.DoNotColorManage);
-            using var bitmap = CanvasBitmap.CreateFromSoftwareBitmap(ElementComposition.GetSharedDevice(), software);
-
-            var width = software.PixelWidth;
-            var height = software.PixelHeight;
-
-            return new[]
-            {
-                bitmap.GetPixelColors(width / 2, (int)(height * 0.1), 1, 1)[0],
-                bitmap.GetPixelColors(width / 2, (int)(height * 0.9), 1, 1)[0]
-            };
-        }
-
-        private async Task<Color[]> GetVideoColorsAsync()
-        {
-            using var stream = await _media.File.OpenReadAsync();
-            using var animation = await Task.Run(() => VideoAnimation.LoadFromFile(new VideoAnimationStreamSource(stream), false, false, false));
-
-            var scale = Math.Min(1, 240d / Math.Max(animation.PixelWidth, animation.PixelHeight));
-            var width = Math.Max(1, (int)(animation.PixelWidth * scale));
-            var height = Math.Max(1, (int)(animation.PixelHeight * scale));
-
-            var buffer = BufferSurface.Create((uint)(width * height * 4));
-
-            if (!await Task.Run(() => animation.RenderSync(buffer, width, height, true, out _)))
-            {
-                return null;
-            }
-
-            using var bitmap = CanvasBitmap.CreateFromBytes(ElementComposition.GetSharedDevice(), buffer, width, height, DirectXPixelFormat.B8G8R8A8UIntNormalized);
-
-            // The frame is decoded as stored; the points are taken on the video as it is shown.
-            var rotation = animation.Rotation;
-            var uprightWidth = rotation is 90 or 270 ? height : width;
-            var uprightHeight = rotation is 90 or 270 ? width : height;
-
-            Color Sample(int x, int y)
-            {
-                var (sourceX, sourceY) = rotation switch
-                {
-                    90 => (y, height - 1 - x),
-                    180 => (width - 1 - x, height - 1 - y),
-                    270 => (width - 1 - y, x),
-                    _ => (x, y)
-                };
-
-                return bitmap.GetPixelColors(Math.Clamp(sourceX, 0, width - 1), Math.Clamp(sourceY, 0, height - 1), 1, 1)[0];
-            }
-
-            return new[]
-            {
-                Sample(uprightWidth / 2, (int)(uprightHeight * 0.1)),
-                Sample(uprightWidth / 2, (int)(uprightHeight * 0.9))
-            };
         }
 
         private static Color AdaptFrameColor(Color color)
@@ -346,5 +431,151 @@ namespace Telegram.Controls
             Cropper.ZoomView(e.Center, e.Scale);
             Cropper.PanView(e.X, e.Y);
         }
+
+        #region History
+
+        public event EventHandler HistoryChanged;
+
+        public bool CanUndo => _undo.Count > 0;
+
+        public bool CanRedo => _redo.Count > 0;
+
+        /// <summary>
+        /// Starts the history from the edit as it opened, once the media is in. The strokes already
+        /// there stay undoable; the objects already there and the crop do not.
+        /// </summary>
+        public void StartHistory()
+        {
+            _undo.Clear();
+            _redo.Clear();
+
+            Canvas.ClearRedo();
+
+            for (int i = 0; i < Canvas.StrokeCount; i++)
+            {
+                _undo.Add(null);
+            }
+
+            _cropState = Cropper.GetState();
+            HistoryChanged?.Invoke(this, EventArgs.Empty);
+        }
+
+        public void Undo()
+        {
+            if (_undo.Count == 0)
+            {
+                return;
+            }
+
+            var entry = _undo[_undo.Count - 1];
+            _undo.RemoveAt(_undo.Count - 1);
+            _redo.Add(Step(entry, Canvas.Undo, Entities.Remove));
+
+            HistoryChanged?.Invoke(this, EventArgs.Empty);
+        }
+
+        public void Redo()
+        {
+            if (_redo.Count == 0)
+            {
+                return;
+            }
+
+            var entry = _redo[_redo.Count - 1];
+            _redo.RemoveAt(_redo.Count - 1);
+            _undo.Add(Step(entry, Canvas.Redo, Entities.Restore));
+
+            HistoryChanged?.Invoke(this, EventArgs.Empty);
+        }
+
+        // Applies one entry and returns the one that takes it back: the same stroke or object, or
+        // the crop it replaced.
+        private object Step(object entry, Action stroke, Action<PaintEntity> entity)
+        {
+            if (entry is ImageCropperState crop)
+            {
+                var current = Cropper.GetState();
+
+                // Set first, so that the change it raises is not taken for a new step.
+                _cropState = crop;
+                Cropper.SetState(crop);
+
+                return current;
+            }
+            else if (entry is PaintEntity paint)
+            {
+                entity(paint);
+            }
+            else
+            {
+                stroke();
+            }
+
+            return entry;
+        }
+
+        private void Canvas_StrokeAdded(object sender, EventArgs e)
+        {
+            _undo.Add(null);
+            _redo.Clear();
+
+            HistoryChanged?.Invoke(this, EventArgs.Empty);
+        }
+
+        private void Canvas_StrokesChanged(object sender, EventArgs e)
+        {
+            HistoryChanged?.Invoke(this, EventArgs.Empty);
+        }
+
+        private void Entities_EntityCreated(object sender, PaintEntityEventArgs e)
+        {
+            _undo.Add(e.Entity);
+            _redo.Clear();
+
+            Canvas.ClearRedo();
+            HistoryChanged?.Invoke(this, EventArgs.Empty);
+        }
+
+        // A deleted object is gone from the history too.
+        private void Entities_EntityDeleted(object sender, PaintEntityEventArgs e)
+        {
+            _undo.Remove(e.Entity);
+            _redo.Remove(e.Entity);
+
+            HistoryChanged?.Invoke(this, EventArgs.Empty);
+        }
+
+        // Raised once a gesture ends, and also by a view pan in draw mode, which leaves the crop as
+        // it was and so adds nothing.
+        private void Cropper_Changed(object sender, EventArgs e)
+        {
+            if (_cropState == null)
+            {
+                return;
+            }
+
+            var state = Cropper.GetState();
+            if (state.Matches(_cropState))
+            {
+                return;
+            }
+
+            var now = Environment.TickCount;
+
+            if (_undo.Count == 0 || _undo[_undo.Count - 1] is not ImageCropperState || now - _cropStepTime > CropStepMerge)
+            {
+                _undo.Add(_cropState);
+            }
+
+            _cropState = state;
+            _cropStepTime = now;
+
+            _redo.Clear();
+            Canvas.ClearRedo();
+
+            HistoryChanged?.Invoke(this, EventArgs.Empty);
+        }
+
+        #endregion
     }
 }

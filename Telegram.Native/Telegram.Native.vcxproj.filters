@@ -13,6 +13,9 @@
     <Filter Include="Graphics">
       <UniqueIdentifier>{f7d07f51-a21c-528c-81d2-ded44454a9d2}</UniqueIdentifier>
     </Filter>
+    <Filter Include="Text">
+      <UniqueIdentifier>{020e8b27-d32c-44bd-8795-c53912763c5a}</UniqueIdentifier>
+    </Filter>
     <Filter Include="Graphics\Shaders">
       <UniqueIdentifier>{ea0c0fc8-39c3-5c3f-af8a-0355fdf48f42}</UniqueIdentifier>
     </Filter>
@@ -675,37 +678,40 @@
     <ClCompile Include="Graphics\WalletCardSurface.cpp">
       <Filter>Graphics</Filter>
     </ClCompile>
+    <ClCompile Include="Text\CoreTextEditContext.cpp">
+      <Filter>Text</Filter>
+    </ClCompile>
     <ClCompile Include="Graphics\WalletCardTextures.cpp">
       <Filter>Graphics</Filter>
     </ClCompile>
-    <ClCompile Include="..\Libraries\CoreWindowCustomDPI\InternalsRT.Detours\creatwth.cpp">
+    <ClCompile Include="..\Libraries\Detours\src\creatwth.cpp">
       <Filter>Detours</Filter>
     </ClCompile>
-    <ClCompile Include="..\Libraries\CoreWindowCustomDPI\InternalsRT.Detours\detours.cpp">
+    <ClCompile Include="..\Libraries\Detours\src\detours.cpp">
       <Filter>Detours</Filter>
     </ClCompile>
-    <ClCompile Include="..\Libraries\CoreWindowCustomDPI\InternalsRT.Detours\disasm.cpp">
+    <ClCompile Include="..\Libraries\Detours\src\disasm.cpp">
       <Filter>Detours</Filter>
     </ClCompile>
-    <ClCompile Include="..\Libraries\CoreWindowCustomDPI\InternalsRT.Detours\disolarm.cpp">
+    <ClCompile Include="..\Libraries\Detours\src\disolarm.cpp">
       <Filter>Detours</Filter>
     </ClCompile>
-    <ClCompile Include="..\Libraries\CoreWindowCustomDPI\InternalsRT.Detours\disolarm64.cpp">
+    <ClCompile Include="..\Libraries\Detours\src\disolarm64.cpp">
       <Filter>Detours</Filter>
     </ClCompile>
-    <ClCompile Include="..\Libraries\CoreWindowCustomDPI\InternalsRT.Detours\disolia64.cpp">
+    <ClCompile Include="..\Libraries\Detours\src\disolia64.cpp">
       <Filter>Detours</Filter>
     </ClCompile>
-    <ClCompile Include="..\Libraries\CoreWindowCustomDPI\InternalsRT.Detours\disolx64.cpp">
+    <ClCompile Include="..\Libraries\Detours\src\disolx64.cpp">
       <Filter>Detours</Filter>
     </ClCompile>
-    <ClCompile Include="..\Libraries\CoreWindowCustomDPI\InternalsRT.Detours\disolx86.cpp">
+    <ClCompile Include="..\Libraries\Detours\src\disolx86.cpp">
       <Filter>Detours</Filter>
     </ClCompile>
-    <ClCompile Include="..\Libraries\CoreWindowCustomDPI\InternalsRT.Detours\image.cpp">
+    <ClCompile Include="..\Libraries\Detours\src\image.cpp">
       <Filter>Detours</Filter>
     </ClCompile>
-    <ClCompile Include="..\Libraries\CoreWindowCustomDPI\InternalsRT.Detours\modules.cpp">
+    <ClCompile Include="..\Libraries\Detours\src\modules.cpp">
       <Filter>Detours</Filter>
     </ClCompile>
     <ClCompile Include="Composition\WindowVisual.cpp">
@@ -757,6 +763,9 @@
       <Filter>Media</Filter>
     </ClCompile>
     <ClCompile Include="Media\MediaPlaylist.cpp">
+      <Filter>Media</Filter>
+    </ClCompile>
+    <ClCompile Include="Media\MediaPreloader.cpp">
       <Filter>Media</Filter>
     </ClCompile>
     <ClCompile Include="Media\MediaVideoRenderer.cpp">
@@ -1411,19 +1420,19 @@
     <ClInclude Include="Graphics\WalletCardSurface.h">
       <Filter>Graphics</Filter>
     </ClInclude>
+    <ClInclude Include="Text\CoreTextEditContext.h">
+      <Filter>Text</Filter>
+    </ClInclude>
     <ClInclude Include="Graphics\WalletCardTextures.h">
       <Filter>Graphics</Filter>
     </ClInclude>
-    <ClInclude Include="..\Libraries\CoreWindowCustomDPI\InternalsRT.Detours\detours.h">
+    <ClInclude Include="..\Libraries\Detours\src\detours.h">
       <Filter>Detours</Filter>
     </ClInclude>
-    <ClInclude Include="..\Libraries\CoreWindowCustomDPI\InternalsRT.Detours\detver.h">
+    <ClInclude Include="..\Libraries\Detours\src\detver.h">
       <Filter>Detours</Filter>
     </ClInclude>
-    <ClInclude Include="..\Libraries\CoreWindowCustomDPI\InternalsRT.Detours\MemoryApi.h">
-      <Filter>Detours</Filter>
-    </ClInclude>
-    <ClInclude Include="..\Libraries\CoreWindowCustomDPI\InternalsRT.Detours\MissingImports.h">
+    <ClInclude Include="..\Libraries\Detours\src\missingimports.h">
       <Filter>Detours</Filter>
     </ClInclude>
     <ClInclude Include="Composition\WindowVisual.h">
@@ -1466,6 +1475,12 @@
       <Filter>Media</Filter>
     </ClInclude>
     <ClInclude Include="Media\MediaPlaylist.h">
+      <Filter>Media</Filter>
+    </ClInclude>
+    <ClInclude Include="Media\MediaEngineSources.h">
+      <Filter>Media</Filter>
+    </ClInclude>
+    <ClInclude Include="Media\MediaPreloader.h">
       <Filter>Media</Filter>
     </ClInclude>
     <ClInclude Include="Media\MediaVideoRenderer.h">
@@ -1718,6 +1733,9 @@
     <Midl Include="Graphics\WalletCardSurface.idl">
       <Filter>Graphics</Filter>
     </Midl>
+    <Midl Include="Text\CoreTextEditContext.idl">
+      <Filter>Text</Filter>
+    </Midl>
     <Midl Include="Composition\WindowVisual.idl">
       <Filter>Composition</Filter>
     </Midl>
@@ -1770,6 +1788,9 @@
     </Midl>
     <Midl Include="MessageBubbleNineGrid.idl" />
     <Midl Include="Media\AsyncMediaPlayerOptions.idl">
+      <Filter>Media</Filter>
+    </Midl>
+    <Midl Include="Media\MediaPreloader.idl">
       <Filter>Media</Filter>
     </Midl>
     <Midl Include="Controls\AnimatedImageBase.idl">

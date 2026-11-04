@@ -18,15 +18,17 @@ using System.Numerics;
 using System.Threading.Tasks;
 using Telegram.Common;
 using Telegram.Controls.Media;
+using Telegram.Controls.Messages;
+using Telegram.Controls.Stories.Widgets;
 using Telegram.Entities;
 using Telegram.Native;
+using Telegram.Navigation;
 using Telegram.Services;
 using Telegram.Streams;
 using Telegram.Td.Api;
 using Windows.Devices.Input;
 using Windows.Foundation;
 using Windows.Graphics.DirectX;
-using Windows.System;
 using Windows.UI;
 using Windows.UI.Text;
 using Windows.UI.Xaml;
@@ -104,12 +106,29 @@ namespace Telegram.Controls
         private const float MinimumScale = 0.1f;
         private const float MaximumScale = 30;
 
+        // A reaction's, against the size of a story area.
+        private const float ReactionMinimumScale = 0.5f;
+        private const float ReactionMaximumScale = 1.8f;
+
+        private const float WeatherMaximumScale = 1.5f;
+        private const float LinkMaximumScale = 1.5f;
+        private const float LocationMaximumScale = 1.5f;
+
+        // The most places a story's areas take.
+        private const int MaximumLocations = 10;
+
         private static readonly double[] StickyAngles = { -Math.PI / 2, 0, Math.PI / 2, Math.PI, -Math.PI };
 
         private readonly List<PaintEntity> _entities = new();
         private readonly Dictionary<PaintEntity, PaintTextVisual> _visuals = new();
         private readonly Dictionary<PaintEntity, Border> _elements = new();
         private readonly Dictionary<PaintEntity, float> _rasters = new();
+
+        // A link's layout and its preview's photo, and a venue's layout, on Win2D's shared device,
+        // which the elements' canvases draw with too.
+        private readonly Dictionary<PaintEntity, PaintLinkVisual> _links = new();
+        private readonly Dictionary<PaintEntity, PaintLocationVisual> _locations = new();
+        private readonly Dictionary<PaintEntity, CanvasBitmap> _widgetImages = new();
         private List<PaintEntity> _saved = new();
 
         private readonly Stopwatch _clock = Stopwatch.StartNew();
@@ -165,6 +184,11 @@ namespace Telegram.Controls
             InitializeComponent();
         }
 
+        /// <summary>
+        /// Whether no object is placed now, unlike <see cref="Items"/>, which is as last saved.
+        /// </summary>
+        public bool IsEmpty => _entities.Count == 0;
+
         public event EventHandler SelectionChanged;
 
         /// <summary>
@@ -177,6 +201,12 @@ namespace Telegram.Controls
         /// held for the object should be dropped.
         /// </summary>
         public event EventHandler<PaintEntityEventArgs> EntityDeleted;
+
+        /// <summary>
+        /// Raised for a link or a place the person asks to edit, which is done outside this layer
+        /// and then handed to <see cref="RefreshWidget"/>.
+        /// </summary>
+        public event EventHandler<PaintEntityEventArgs> EditRequested;
 
         public PaintEntity Selected => _selected;
 
@@ -267,6 +297,8 @@ namespace Telegram.Controls
             {
                 DetachElement(element);
             }
+
+            ClearWidgets();
 
             _entities.Clear();
             _visuals.Clear();
@@ -416,9 +448,33 @@ namespace Telegram.Controls
                 bounds = PaintEntityRenderer.GetShapeBounds(entity);
                 return true;
             }
-            else if (PaintEntityRenderer.IsSticker(entity))
+            else if (PaintEntityRenderer.IsSticker(entity) || entity.Type == PaintEntityType.Photo)
             {
                 bounds = PaintEntityRenderer.GetStickerBounds(entity);
+                return true;
+            }
+            else if (entity.Type == PaintEntityType.Reaction)
+            {
+                bounds = PaintEntityRenderer.GetReactionBounds();
+                return true;
+            }
+            else if (entity.Type == PaintEntityType.Weather)
+            {
+                bounds = PaintEntityRenderer.GetWidgetBounds(entity);
+                return true;
+            }
+            else if (entity.Type == PaintEntityType.Link)
+            {
+                var size = GetLinkVisual(entity).Size * PaintLinkVisual.Unit;
+
+                bounds = new Rect(0, 0, size.X, size.Y);
+                return true;
+            }
+            else if (entity.Type == PaintEntityType.Location)
+            {
+                var size = GetLocationVisual(entity).Size * PaintLocationVisual.Unit;
+
+                bounds = new Rect(0, 0, size.X, size.Y);
                 return true;
             }
 
@@ -428,12 +484,13 @@ namespace Telegram.Controls
             return visual != null;
         }
 
-        // The selection's frame: around a text or a shape, or the square around a sticker's circle.
+        // The selection's frame: around a text or a shape, or the square around a sticker's or a
+        // reaction's circle.
         private Rect GetFrame(PaintEntity entity, Rect bounds)
         {
             var unit = GetUnit(entity);
 
-            if (PaintEntityRenderer.IsSticker(entity))
+            if (IsRound(entity))
             {
                 var radius = Math.Max(bounds.Width, bounds.Height) / 2 + FramePaddingX * unit;
                 var x = bounds.X + bounds.Width / 2;
@@ -447,6 +504,23 @@ namespace Telegram.Controls
                 bounds.Y - FramePaddingY * unit,
                 bounds.Width + FramePaddingX * unit * 2,
                 bounds.Height + FramePaddingY * unit * 2);
+        }
+
+        private static bool IsRound(PaintEntity entity)
+        {
+            return PaintEntityRenderer.IsSticker(entity) || entity.Type == PaintEntityType.Reaction;
+        }
+
+        private static float ClampScale(PaintEntity entity, float scale)
+        {
+            return entity.Type switch
+            {
+                PaintEntityType.Reaction => Math.Clamp(scale, ReactionMinimumScale, ReactionMaximumScale),
+                PaintEntityType.Weather => Math.Clamp(scale, MinimumScale, WeatherMaximumScale),
+                PaintEntityType.Link => Math.Clamp(scale, MinimumScale, LinkMaximumScale),
+                PaintEntityType.Location => Math.Clamp(scale, MinimumScale, LocationMaximumScale),
+                _ => Math.Clamp(scale, MinimumScale, MaximumScale)
+            };
         }
 
         private PaintTextVisual GetVisual(PaintEntity entity)
@@ -588,7 +662,36 @@ namespace Telegram.Controls
                 RenderTransform = new MatrixTransform()
             };
 
-            if (entity.Type == PaintEntityType.Animation)
+            if (entity.Type == PaintEntityType.Reaction)
+            {
+                element.Child = new StoryReactionWidget
+                {
+                    Child = new AnimatedImage
+                    {
+                        AutoPlay = true,
+                        FrameSize = new Size(160, 160),
+                        DecodeFrameType = DecodePixelType.Logical
+                    }
+                };
+            }
+            else if (entity.Type == PaintEntityType.Weather)
+            {
+                var widget = new StoryWeatherWidget();
+                widget.Update(ClientService, entity.WeatherEmoji, entity.WeatherTemperature, PaintEntityRenderer.GetWidgetBackground(entity.WidgetStyle));
+
+                // Measured once, when placed: its size then goes into the story area.
+                if (entity.WidgetSize == Vector2.Zero)
+                {
+                    var size = widget.GetNaturalSize();
+                    entity.WidgetSize = new Vector2((float)size.Width, (float)size.Height);
+                }
+
+                element.Child = new Viewbox
+                {
+                    Child = widget
+                };
+            }
+            else if (entity.Type == PaintEntityType.Animation)
             {
                 // Played as the GIF drawer plays them: uncached, at their own size.
                 element.Child = new AnimatedImage
@@ -649,8 +752,136 @@ namespace Telegram.Controls
             _elements[entity] = element;
             Objects.Children.Add(element);
 
+            LoadWidgetImage(entity);
+
             UpdateElement(entity, true);
             Canvas.Invalidate();
+        }
+
+        // Laid out once, with its measured size kept on the object for its story area.
+        private PaintLinkVisual GetLinkVisual(PaintEntity entity)
+        {
+            if (_links.TryGetValue(entity, out PaintLinkVisual visual))
+            {
+                return visual;
+            }
+
+            visual = PaintLinkVisual.Create(CanvasDevice.GetSharedDevice(), entity);
+            entity.WidgetSize = visual.Size;
+
+            _links[entity] = visual;
+            return visual;
+        }
+
+        private PaintLocationVisual GetLocationVisual(PaintEntity entity)
+        {
+            if (_locations.TryGetValue(entity, out PaintLocationVisual visual))
+            {
+                return visual;
+            }
+
+            visual = PaintLocationVisual.Create(CanvasDevice.GetSharedDevice(), entity);
+            entity.WidgetSize = visual.Size;
+
+            _locations[entity] = visual;
+            return visual;
+        }
+
+        // A link preview's photo, or a photo object's: drawn once it is in.
+        private async void LoadWidgetImage(PaintEntity entity)
+        {
+            CanvasBitmap bitmap = null;
+
+            try
+            {
+                if (entity.Type == PaintEntityType.Photo && !string.IsNullOrEmpty(entity.PhotoPath))
+                {
+                    bitmap = await CanvasBitmap.LoadAsync(CanvasDevice.GetSharedDevice(), entity.PhotoPath);
+                }
+                else if (entity.Type == PaintEntityType.Link && ClientService != null && await PaintEntityRenderer.LoadLinkPhotoFileAsync(ClientService, entity))
+                {
+                    bitmap = await CanvasBitmap.LoadAsync(CanvasDevice.GetSharedDevice(), entity.LinkPhotoFile.Local.Path);
+                }
+            }
+            catch
+            {
+                // Drawn without it.
+            }
+
+            if (bitmap == null)
+            {
+                return;
+            }
+
+            // Taken away, or edited to another one, while it loaded.
+            if (!_elements.ContainsKey(entity) || _widgetImages.ContainsKey(entity))
+            {
+                bitmap.Dispose();
+                return;
+            }
+
+            _widgetImages[entity] = bitmap;
+            Invalidate(entity);
+        }
+
+        private void ReleaseWidget(PaintEntity entity)
+        {
+            if (_links.TryGetValue(entity, out PaintLinkVisual link))
+            {
+                link.Dispose();
+                _links.Remove(entity);
+            }
+
+            if (_locations.TryGetValue(entity, out PaintLocationVisual location))
+            {
+                location.Dispose();
+                _locations.Remove(entity);
+            }
+
+            if (_widgetImages.TryGetValue(entity, out CanvasBitmap image))
+            {
+                image.Dispose();
+                _widgetImages.Remove(entity);
+            }
+        }
+
+        private void ClearWidgets()
+        {
+            foreach (var link in _links.Values)
+            {
+                link.Dispose();
+            }
+
+            foreach (var location in _locations.Values)
+            {
+                location.Dispose();
+            }
+
+            foreach (var image in _widgetImages.Values)
+            {
+                image.Dispose();
+            }
+
+            _links.Clear();
+            _locations.Clear();
+            _widgetImages.Clear();
+        }
+
+        /// <summary>
+        /// Lays a link or a place out again after it was edited.
+        /// </summary>
+        public void RefreshWidget(PaintEntity entity)
+        {
+            if (!_elements.ContainsKey(entity))
+            {
+                return;
+            }
+
+            ReleaseWidget(entity);
+            LoadWidgetImage(entity);
+
+            UpdateElement(entity, true);
+            Invalidate(entity);
         }
 
         // Shown as soon as the file is on disk, downloading it if it is not yet.
@@ -707,6 +938,8 @@ namespace Telegram.Controls
                 _visuals.Remove(entity);
             }
 
+            ReleaseWidget(entity);
+
             if (_elements.TryGetValue(entity, out Border element))
             {
                 DetachElement(element);
@@ -748,7 +981,7 @@ namespace Telegram.Controls
 
             float raster;
 
-            if (PaintEntityRenderer.IsSticker(entity))
+            if (IsRound(entity) || entity.Type == PaintEntityType.Weather)
             {
                 raster = k;
             }
@@ -775,7 +1008,15 @@ namespace Telegram.Controls
 
             ((MatrixTransform)element.RenderTransform).Matrix = ToMatrix(matrix);
 
-            if (element.Child is Grid grid && grid.Children.Count > 1 && grid.Children[1] is Polyline line)
+            if (element.Child is StoryReactionWidget widget)
+            {
+                UpdateReaction(entity, widget);
+            }
+            else if (element.Child is Viewbox { Child: StoryWeatherWidget weather })
+            {
+                weather.UpdateBackground(PaintEntityRenderer.GetWidgetBackground(entity.WidgetStyle));
+            }
+            else if (element.Child is Grid grid && grid.Children.Count > 1 && grid.Children[1] is Polyline line)
             {
                 var points = new PointCollection();
 
@@ -790,7 +1031,8 @@ namespace Telegram.Controls
         }
 
         // A flip turns the sticker over like a card: squeezed through its width with a slight
-        // shear, from the side it was on to the new one.
+        // shear, from the side it was on to the new one. A reaction is never shown back to front:
+        // its bubble turns over at the halfway point, while it is edge on.
         private Matrix3x2 GetFlip(PaintEntity entity, Rect bounds)
         {
             if (entity != _flipping || _flipProgress >= 1)
@@ -798,11 +1040,52 @@ namespace Telegram.Controls
                 return Matrix3x2.Identity;
             }
 
-            var t = 1 - Math.Pow(1 - _flipProgress, 5);
+            var t = GetFlipTurn();
+            var squeeze = entity.Type == PaintEntityType.Reaction
+                ? Math.Abs(2 * t - 1)
+                : 2 * t - 1;
+
             var center = new Vector2((float)(bounds.X + bounds.Width / 2), (float)(bounds.Y + bounds.Height / 2));
 
-            return Matrix3x2.CreateScale((float)(2 * t - 1), 1, center)
+            return Matrix3x2.CreateScale((float)squeeze, 1, center)
                 * Matrix3x2.CreateSkew(0, (float)Math.Atan(t * (1 - t)), center);
+        }
+
+        private double GetFlipTurn()
+        {
+            return 1 - Math.Pow(1 - _flipProgress, 5);
+        }
+
+        private void UpdateReaction(PaintEntity entity, StoryReactionWidget widget)
+        {
+            var turning = entity == _flipping && _flipProgress < 1 && GetFlipTurn() < 0.5;
+
+            widget.IsDark = entity.ReactionDark;
+            widget.IsFlipped = entity.Mirror != turning;
+
+            if (widget.Child is not AnimatedImage icon)
+            {
+                return;
+            }
+
+            var reaction = entity.GetReactionType();
+
+            if (icon.Tag is not ReactionType shown || !shown.AreTheSame(reaction))
+            {
+                icon.Tag = reaction;
+
+                // A custom emoji plays on, while an emoji's animation comes to rest.
+                icon.LoopCount = reaction is ReactionTypeCustomEmoji ? 0 : 1;
+                icon.Source = ClientService != null
+                    ? new ReactionFileSource(ClientService, reaction) { UseCenterAnimation = true, IsAnimated = false }
+                    : null;
+            }
+
+            // A reaction drawn in a single colour takes the bubble's.
+            if (icon.ReplacementColor is not SolidColorBrush tint || tint.Color != widget.TintColor)
+            {
+                icon.ReplacementColor = new SolidColorBrush(widget.TintColor);
+            }
         }
 
         private void UpdateElements()
@@ -926,6 +1209,242 @@ namespace Telegram.Controls
             Select(entity);
         }
 
+        /// <summary>
+        /// Places a suggested reaction where the view is looking, at the size of a story area,
+        /// unless the story already holds as many as it can.
+        /// </summary>
+        public void AddReaction(ReactionType reaction)
+        {
+            EndEditing();
+
+            if (!CanAddReaction() || !TryGetPlacement(out Vector2 position, out float scale))
+            {
+                return;
+            }
+
+            var entity = new PaintEntity
+            {
+                Type = PaintEntityType.Reaction,
+                Position = position,
+                Rotation = GetRotation(0),
+                Scale = Math.Clamp(scale, ReactionMinimumScale, ReactionMaximumScale)
+            };
+
+            entity.SetReactionType(reaction);
+
+            AddEntity(entity);
+            EntityCreated?.Invoke(this, new PaintEntityEventArgs(entity));
+
+            Select(entity);
+        }
+
+        /// <summary>
+        /// Places the weather where the view is looking, as large as the other clients first show
+        /// it.
+        /// </summary>
+        public void AddWeather(CurrentWeather weather)
+        {
+            EndEditing();
+
+            if (!TryGetPlacement(out Vector2 position, out float scale))
+            {
+                return;
+            }
+
+            var entity = new PaintEntity
+            {
+                Type = PaintEntityType.Weather,
+                WeatherEmoji = weather.Emoji,
+                WeatherTemperature = weather.Temperature,
+                Position = position,
+                Rotation = GetRotation(0),
+                Scale = Math.Min(scale, WeatherMaximumScale)
+            };
+
+            AddEntity(entity);
+            EntityCreated?.Invoke(this, new PaintEntityEventArgs(entity));
+
+            Select(entity);
+        }
+
+        public bool HasAny(PaintEntityType type)
+        {
+            foreach (var entity in _entities)
+            {
+                if (entity.Type == type)
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        private void CycleSelectedStyle()
+        {
+            if (_selected is { Type: PaintEntityType.Link, LinkHasPreview: true })
+            {
+                _selected.LinkDark = !_selected.LinkDark;
+                Invalidate(_selected);
+            }
+            else if (_selected?.Type is PaintEntityType.Weather or PaintEntityType.Link or PaintEntityType.Location)
+            {
+                _selected.WidgetStyle = (PaintWidgetStyle)(((int)_selected.WidgetStyle + 1) % 3);
+                Invalidate(_selected);
+            }
+        }
+
+        /// <summary>
+        /// Places a photo where the view is looking: half the image wide when it is wide, half
+        /// the image tall when it is tall.
+        /// </summary>
+        public void AddPhoto(string path, int width, int height)
+        {
+            EndEditing();
+
+            if (!TryGetPlacement(out Vector2 position, out float scale))
+            {
+                return;
+            }
+
+            // Its box's longer side is half the image's width: a tall photo is grown to half its
+            // height instead.
+            if (height > width && ImageSize.X > 0)
+            {
+                scale *= ImageSize.Y / ImageSize.X;
+            }
+
+            var entity = new PaintEntity
+            {
+                Type = PaintEntityType.Photo,
+                PhotoPath = path,
+                StickerWidth = width,
+                StickerHeight = height,
+                Position = position,
+                Rotation = GetRotation(0),
+                Scale = Math.Clamp(scale, MinimumScale, MaximumScale)
+            };
+
+            AddEntity(entity);
+            EntityCreated?.Invoke(this, new PaintEntityEventArgs(entity));
+
+            Select(entity);
+        }
+
+        /// <summary>
+        /// Places a place where the view is looking, as large as the other clients first show it.
+        /// </summary>
+        public void AddLocation(PaintEntity entity)
+        {
+            EndEditing();
+
+            if (CountOf(PaintEntityType.Location) >= MaximumLocations || !TryGetPlacement(out Vector2 position, out float scale))
+            {
+                return;
+            }
+
+            entity.Type = PaintEntityType.Location;
+            entity.Position = position;
+            entity.Rotation = GetRotation(0);
+            entity.Scale = Math.Min(scale, LocationMaximumScale);
+
+            AddEntity(entity);
+            EntityCreated?.Invoke(this, new PaintEntityEventArgs(entity));
+
+            Select(entity);
+        }
+
+        private int CountOf(PaintEntityType type)
+        {
+            var count = 0;
+
+            foreach (var entity in _entities)
+            {
+                if (entity.Type == type)
+                {
+                    count++;
+                }
+            }
+
+            return count;
+        }
+
+        /// <summary>
+        /// Places a link where the view is looking, as large as the other clients first show it,
+        /// unless the story already holds as many as it can.
+        /// </summary>
+        public void AddLink(PaintEntity entity)
+        {
+            EndEditing();
+
+            if (!CanAddLink() || !TryGetPlacement(out Vector2 position, out float scale))
+            {
+                return;
+            }
+
+            entity.Type = PaintEntityType.Link;
+            entity.Position = position;
+            entity.Rotation = GetRotation(0);
+            entity.Scale = Math.Min(scale, LinkMaximumScale);
+
+            AddEntity(entity);
+            EntityCreated?.Invoke(this, new PaintEntityEventArgs(entity));
+
+            Select(entity);
+        }
+
+        public bool CanAddLink()
+        {
+            var maximum = ClientService?.Options.StoryLinkAreaCountMax ?? 0;
+            var count = 0;
+
+            foreach (var entity in _entities)
+            {
+                if (entity.Type == PaintEntityType.Link)
+                {
+                    count++;
+                }
+            }
+
+            if (count < maximum)
+            {
+                return true;
+            }
+
+            ToastPopup.Show(XamlRoot, Locale.Declension(Strings.R.StoryLinkLimitMessage, maximum), ToastPopupIcon.Info);
+            return false;
+        }
+
+        private void EditSelectedWidget()
+        {
+            if (_selected?.Type is PaintEntityType.Link or PaintEntityType.Location)
+            {
+                EditRequested?.Invoke(this, new PaintEntityEventArgs(_selected));
+            }
+        }
+
+        private bool CanAddReaction()
+        {
+            var maximum = ClientService?.Options.StorySuggestedReactionAreaCountMax ?? 0;
+            var count = 0;
+
+            foreach (var entity in _entities)
+            {
+                if (entity.Type == PaintEntityType.Reaction)
+                {
+                    count++;
+                }
+            }
+
+            if (count < maximum)
+            {
+                return true;
+            }
+
+            ToastPopup.Show(XamlRoot, Locale.Declension(Strings.R.StoryReactionsWidgetLimit2, maximum), ToastPopupIcon.Info);
+            return false;
+        }
+
         private bool IsOccupied(Vector2 center, double clearance)
         {
             foreach (var entity in _entities)
@@ -987,6 +1506,14 @@ namespace Telegram.Controls
 
             // Ending the edit takes away a text left empty.
             if (!_entities.Contains(source))
+            {
+                return;
+            }
+
+            if (source.Type == PaintEntityType.Weather
+                || (source.Type == PaintEntityType.Reaction && !CanAddReaction())
+                || (source.Type == PaintEntityType.Link && !CanAddLink())
+                || (source.Type == PaintEntityType.Location && CountOf(PaintEntityType.Location) >= MaximumLocations))
             {
                 return;
             }
@@ -1095,7 +1622,7 @@ namespace Telegram.Controls
         /// </summary>
         public void FlipSelected()
         {
-            if (_selected == null || !PaintEntityRenderer.IsSticker(_selected))
+            if (_selected == null || (!IsRound(_selected) && _selected.Type != PaintEntityType.Photo))
             {
                 return;
             }
@@ -1234,15 +1761,84 @@ namespace Telegram.Controls
             {
                 flyout.CreateFlyoutItem(EditSelected, Strings.PaintEdit, Icons.Edit);
             }
-            else if (PaintEntityRenderer.IsSticker(entity))
+            else if (PaintEntityRenderer.IsSticker(entity) || entity.Type == PaintEntityType.Photo)
             {
                 flyout.CreateFlyoutItem(FlipSelected, Strings.AccDescrFlip, Icons.FlipHorizontal);
             }
+            else if (entity.Type == PaintEntityType.Reaction)
+            {
+                var dark = new ToggleMenuFlyoutItem
+                {
+                    Text = Strings.ThemeDark,
+                    IsChecked = entity.ReactionDark
+                };
 
-            flyout.CreateFlyoutItem(DuplicateSelected, Strings.PaintDuplicate, Icons.DocumentCopy, VirtualKey.D);
+                dark.Click += Dark_Click;
+
+                flyout.Items.Add(dark);
+                flyout.CreateFlyoutItem(FlipSelected, Strings.AccDescrFlip, Icons.FlipHorizontal);
+
+                // The reactions to choose from go above the menu, as over a message's.
+                flyout.Opened += ReactionMenu_Opened;
+            }
+            else if (entity.Type is PaintEntityType.Link or PaintEntityType.Location)
+            {
+                flyout.CreateFlyoutItem(EditSelectedWidget, Strings.PaintEdit, Icons.Edit);
+            }
+
+            // A story takes one weather.
+            if (entity.Type != PaintEntityType.Weather)
+            {
+                flyout.CreateFlyoutItem(DuplicateSelected, Strings.PaintDuplicate, Icons.DocumentCopy, VirtualKey.D);
+            }
+
             flyout.CreateFlyoutItem(DeleteSelected, Strings.PaintDelete, Icons.Delete, VirtualKey.Delete, VirtualKeyModifiers.None, destructive: true);
 
             flyout.ShowAt(this, position);
+        }
+
+        private void Dark_Click(object sender, RoutedEventArgs e)
+        {
+            if (_selected?.Type == PaintEntityType.Reaction)
+            {
+                _selected.ReactionDark = !_selected.ReactionDark;
+                UpdateElement(_selected);
+            }
+        }
+
+        private async void ReactionMenu_Opened(object sender, object e)
+        {
+            var flyout = sender as MenuFlyout;
+            flyout.Opened -= ReactionMenu_Opened;
+
+            if (ClientService == null)
+            {
+                return;
+            }
+
+            var response = await ClientService.SendAsync(new GetStoryAvailableReactions(8));
+            if (response is AvailableReactions reactions && flyout.IsOpen && reactions.TopReactions.Count + reactions.RecentReactions.Count + reactions.PopularReactions.Count > 0)
+            {
+                var picker = ReactionsMenuFlyout.ShowAt(ClientService, reactions, flyout);
+                picker.ItemClick += Picker_ItemClick;
+            }
+        }
+
+        private void Picker_ItemClick(object sender, AvailableReaction e)
+        {
+            if (_selected?.Type != PaintEntityType.Reaction)
+            {
+                return;
+            }
+
+            if (e.NeedsPremium && !ClientService.IsPremium)
+            {
+                ToastPopup.ShowFeaturePromo(WindowContext.GetNavigationService(this), new PremiumFeatureUniqueReactions());
+                return;
+            }
+
+            _selected.SetReactionType(e.Type);
+            UpdateElement(_selected);
         }
 
         #endregion
@@ -1524,11 +2120,16 @@ namespace Telegram.Controls
                 }
                 else if (_pressedSelected && (e.Pointer.PointerDeviceType == PointerDeviceType.Mouse || _clock.Elapsed.TotalMilliseconds - _pressTime < MenuDelay))
                 {
-                    // A second tap writes in a text; anything else gets its menu. A long press is
-                    // left to RightTapped, or the menu would open twice.
+                    // A second tap writes in a text and turns the weather, a link or a place to its
+                    // next fill; anything else gets its menu. A long press is left to RightTapped,
+                    // or the menu would open twice.
                     if (_selected.Type == PaintEntityType.Text)
                     {
                         BeginEditing(_selected);
+                    }
+                    else if (_selected.Type is PaintEntityType.Weather or PaintEntityType.Link or PaintEntityType.Location)
+                    {
+                        CycleSelectedStyle();
                     }
                     else
                     {
@@ -1667,7 +2268,7 @@ namespace Telegram.Controls
                 return;
             }
 
-            _selected.Scale = Math.Clamp(_handleScale * distance / _handleDistance, MinimumScale, MaximumScale);
+            _selected.Scale = ClampScale(_selected, _handleScale * distance / _handleDistance);
             _rawAngle = Normalize(Math.Atan2(offset.Y, offset.X) - (_leftHandle ? Math.PI : 0));
 
             ApplyAngle();
@@ -2019,7 +2620,7 @@ namespace Telegram.Controls
 
             var center = GetViewCenter(_selected) + (view - previous) / 2;
 
-            _selected.Scale = Math.Clamp(_selected.Scale * after.Length() / before.Length(), MinimumScale, MaximumScale);
+            _selected.Scale = ClampScale(_selected, _selected.Scale * after.Length() / before.Length());
             _selected.Rotation = (float)Normalize(_selected.Rotation + Sign * (Math.Atan2(after.Y, after.X) - Math.Atan2(before.Y, before.X)));
 
             SetViewCenter(_selected, center);
@@ -2188,6 +2789,25 @@ namespace Telegram.Controls
             {
                 PaintEntityRenderer.DrawShape(session, entity);
             }
+            else if (entity.Type == PaintEntityType.Link)
+            {
+                _widgetImages.TryGetValue(entity, out CanvasBitmap photo);
+
+                session.Transform = Matrix3x2.CreateScale(PaintLinkVisual.Unit) * session.Transform;
+                GetLinkVisual(entity).Draw(session, entity, photo);
+            }
+            else if (entity.Type == PaintEntityType.Location)
+            {
+                session.Transform = Matrix3x2.CreateScale(PaintLocationVisual.Unit) * session.Transform;
+                GetLocationVisual(entity).Draw(session, entity);
+            }
+            else if (entity.Type == PaintEntityType.Photo)
+            {
+                if (_widgetImages.TryGetValue(entity, out CanvasBitmap photo))
+                {
+                    session.DrawImage(photo, bounds, photo.Bounds);
+                }
+            }
             else if (GetVisual(entity) is PaintTextVisual visual)
             {
                 // The text box draws the glyphs of the text being written.
@@ -2227,7 +2847,7 @@ namespace Telegram.Controls
             var shadowColor = Color.FromArgb((byte)(0x50 * progress), 0, 0, 0);
             var frameColor = Color.FromArgb(alpha, 255, 255, 255);
 
-            if (PaintEntityRenderer.IsSticker(entity))
+            if (IsRound(entity))
             {
                 var circle = (float)frame.Width / 2;
 
@@ -2849,8 +3469,11 @@ namespace Telegram.Controls
 
             var scale = entity.Scale * imageSize.X / Reference;
 
+            // A reaction's flip turns its bubble, which the bubble draws itself.
+            var mirror = entity.Mirror && entity.Type != PaintEntityType.Reaction;
+
             return Matrix3x2.CreateTranslation(-center)
-                * Matrix3x2.CreateScale(mirrored != entity.Mirror ? -1 : 1, 1)
+                * Matrix3x2.CreateScale(mirrored != mirror ? -1 : 1, 1)
                 * Matrix3x2.CreateScale(scale)
                 * Matrix3x2.CreateRotation(entity.Rotation)
                 * Matrix3x2.CreateTranslation(entity.Position * imageSize);
@@ -3091,6 +3714,55 @@ namespace Telegram.Controls
         }
 
         /// <summary>
+        /// A reaction's bubble, without its tail: 84 dp on a phone 411 dp wide, as large as its
+        /// story area.
+        /// </summary>
+        public static Rect GetReactionBounds()
+        {
+            const float Side = Reference * 84 / 411;
+
+            return new Rect(0, 0, Side, Side);
+        }
+
+        /// <summary>
+        /// A widget at the size it was measured at, in the renderer's units.
+        /// </summary>
+        public static Rect GetWidgetBounds(PaintEntity entity)
+        {
+            var unit = entity.Type == PaintEntityType.Link
+                ? PaintLinkVisual.Unit
+                : Reference / 240;
+
+            return new Rect(0, 0, entity.WidgetSize.X * unit, entity.WidgetSize.Y * unit);
+        }
+
+        public static Color GetWidgetBackground(PaintWidgetStyle style)
+        {
+            return style switch
+            {
+                PaintWidgetStyle.Translucent => Color.FromArgb(0x4C, 0, 0, 0),
+                PaintWidgetStyle.White => Colors.White,
+                _ => Colors.Black
+            };
+        }
+
+        /// <summary>
+        /// A story widget, which has no tools of its own.
+        /// </summary>
+        public static bool IsWidget(PaintEntity entity)
+        {
+            return entity.Type is PaintEntityType.Reaction or PaintEntityType.Weather or PaintEntityType.Link or PaintEntityType.Location or PaintEntityType.Photo;
+        }
+
+        /// <summary>
+        /// Left out of the posted image: viewers draw it from its story area.
+        /// </summary>
+        public static bool IsDrawnByViewers(PaintEntity entity)
+        {
+            return entity.Type is PaintEntityType.Reaction or PaintEntityType.Weather;
+        }
+
+        /// <summary>
         /// Brings every sticker's and GIF's file to disk, looking it up by its remote id when the
         /// edit was read back without it. False when one cannot be had.
         /// </summary>
@@ -3103,7 +3775,13 @@ namespace Telegram.Controls
 
             foreach (var entity in entities)
             {
-                if (!IsSticker(entity))
+                // A link goes out without its preview's photo rather than not at all.
+                if (entity.Type == PaintEntityType.Link)
+                {
+                    await LoadLinkPhotoFileAsync(clientService, entity);
+                    continue;
+                }
+                else if (!IsSticker(entity))
                 {
                     continue;
                 }
@@ -3137,8 +3815,41 @@ namespace Telegram.Controls
         }
 
         /// <summary>
+        /// Brings a link preview's photo to disk, looking it up by its remote id when the edit was
+        /// read back without it. False when it cannot be had.
+        /// </summary>
+        public static async Task<bool> LoadLinkPhotoFileAsync(IClientService clientService, PaintEntity entity)
+        {
+            if (entity.LinkPhotoFile == null && !string.IsNullOrEmpty(entity.LinkPhotoRemoteId))
+            {
+                var response = await clientService.SendAsync(new GetRemoteFile(entity.LinkPhotoRemoteId, null));
+                entity.LinkPhotoFile = response as File;
+            }
+
+            var file = entity.LinkPhotoFile;
+            if (file == null)
+            {
+                return false;
+            }
+
+            if (!file.Local.IsDownloadingCompleted)
+            {
+                file = await clientService.DownloadFileAsync(file, 32);
+            }
+
+            if (file?.Local.IsDownloadingCompleted != true)
+            {
+                return false;
+            }
+
+            entity.LinkPhotoFile = file;
+            return true;
+        }
+
+        /// <summary>
         /// Decodes each sticker's first frame at about the size it will be drawn, given how many
-        /// output pixels a unit of the renderer's comes to at a scale of one.
+        /// output pixels a unit of the renderer's comes to at a scale of one, and each link
+        /// preview's photo.
         /// </summary>
         public static async Task<Dictionary<PaintEntity, CanvasBitmap>> LoadStickersAsync(ICanvasResourceCreator creator, IReadOnlyList<PaintEntity> entities, float pixelsPerUnit)
         {
@@ -3146,6 +3857,45 @@ namespace Telegram.Controls
 
             foreach (var entity in entities)
             {
+                if (entity.Type == PaintEntityType.Photo)
+                {
+                    if (!string.IsNullOrEmpty(entity.PhotoPath))
+                    {
+                        try
+                        {
+                            var image = await CanvasBitmap.LoadAsync(creator, entity.PhotoPath);
+
+                            bitmaps ??= new Dictionary<PaintEntity, CanvasBitmap>();
+                            bitmaps[entity] = image;
+                        }
+                        catch
+                        {
+                            // Left out, as a sticker that cannot be read is.
+                        }
+                    }
+
+                    continue;
+                }
+                else if (entity.Type == PaintEntityType.Link)
+                {
+                    if (entity.LinkPhotoFile?.Local.IsDownloadingCompleted == true)
+                    {
+                        try
+                        {
+                            var photo = await CanvasBitmap.LoadAsync(creator, entity.LinkPhotoFile.Local.Path);
+
+                            bitmaps ??= new Dictionary<PaintEntity, CanvasBitmap>();
+                            bitmaps[entity] = photo;
+                        }
+                        catch
+                        {
+                            // Drawn without it.
+                        }
+                    }
+
+                    continue;
+                }
+
                 var file = entity.StickerFile;
                 if (!IsSticker(entity) || file?.Local.IsDownloadingCompleted != true)
                 {
@@ -3234,7 +3984,54 @@ namespace Telegram.Controls
 
             foreach (var entity in entities)
             {
-                if (entity.Type == PaintEntityType.Shape)
+                if (IsDrawnByViewers(entity))
+                {
+                    continue;
+                }
+                else if (entity.Type == PaintEntityType.Link)
+                {
+                    using var link = PaintLinkVisual.Create(session, entity);
+
+                    var size = link.Size * PaintLinkVisual.Unit;
+                    var previous = session.Transform;
+
+                    CanvasBitmap photo = null;
+                    stickers?.TryGetValue(entity, out photo);
+
+                    session.Transform = Matrix3x2.CreateScale(PaintLinkVisual.Unit) * GetTransform(entity, new Rect(0, 0, size.X, size.Y), imageSize, mirrored) * previous;
+                    link.Draw(session, entity, photo);
+                    session.Transform = previous;
+
+                    continue;
+                }
+                else if (entity.Type == PaintEntityType.Photo)
+                {
+                    if (stickers != null && stickers.TryGetValue(entity, out CanvasBitmap image))
+                    {
+                        var bounds = GetStickerBounds(entity);
+                        var previous = session.Transform;
+
+                        session.Transform = GetTransform(entity, bounds, imageSize, mirrored) * previous;
+                        session.DrawImage(image, bounds, image.Bounds);
+                        session.Transform = previous;
+                    }
+
+                    continue;
+                }
+                else if (entity.Type == PaintEntityType.Location)
+                {
+                    using var location = PaintLocationVisual.Create(session, entity);
+
+                    var size = location.Size * PaintLocationVisual.Unit;
+                    var previous = session.Transform;
+
+                    session.Transform = Matrix3x2.CreateScale(PaintLocationVisual.Unit) * GetTransform(entity, new Rect(0, 0, size.X, size.Y), imageSize, mirrored) * previous;
+                    location.Draw(session, entity);
+                    session.Transform = previous;
+
+                    continue;
+                }
+                else if (entity.Type == PaintEntityType.Shape)
                 {
                     var previous = session.Transform;
 

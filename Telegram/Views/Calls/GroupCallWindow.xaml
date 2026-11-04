@@ -537,7 +537,7 @@
                         <Canvas SizeChanged="MessagePill_SizeChanged"
                                 Grid.ColumnSpan="3">
                             <Path x:Name="MessagePill"
-                                  Fill="{ThemeResource MenuFlyoutPresenterBackground}" />
+                                  Fill="{ThemeResource MenuFlyoutPresenterInAppBackground}" />
                         </Canvas>
                         <controls:FormattedTextInputHost x:Name="MessageField"
                                                          Tier="Secondary"
@@ -550,7 +550,6 @@
                                                          NativeStyle="{StaticResource DefaultChatMessageTextBoxStyle}"
                                                          Background="Transparent"
                                                          BorderThickness="0"
-                                                         Height="0"
                                                          MinHeight="0"
                                                          Padding="16,0,0,0" />
                         <messages:CustomEmojiCanvas x:Name="CustomEmoji"

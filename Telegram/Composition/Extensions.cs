@@ -14,6 +14,7 @@ using Windows.UI.Composition;
 using Windows.UI.Xaml;
 using Windows.UI.Xaml.Hosting;
 #if NET9_0_OR_GREATER
+using System.Runtime.InteropServices;
 using WinRT;
 #endif
 
@@ -295,8 +296,7 @@ namespace Telegram.Composition
                 _outLength = outLength;
             }
 
-            // Both handles are the same fraction of their chord, as they are on Android and iOS.
-            // The smoothness the blob shapes pass is the circular arc constant, which is only the
+            // Both handles are the same fraction of their chord. The smoothness the blob shapes pass is the circular arc constant, which is only the
             // right length while that holds: scaling one side and not the other, as this used to,
             // takes the incoming handle past the point where the segment stays convex.
             public readonly Vector2 SmoothIn()

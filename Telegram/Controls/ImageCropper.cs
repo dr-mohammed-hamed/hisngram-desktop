@@ -15,13 +15,11 @@ using Telegram.Navigation;
 using Windows.Foundation;
 using Windows.Graphics.Imaging;
 using Windows.Storage;
-using Windows.System;
 using Windows.UI.Xaml;
 using Windows.UI.Xaml.Controls;
 using Windows.UI.Xaml.Input;
 using Windows.UI.Xaml.Media;
 using Windows.UI.Xaml.Media.Imaging;
-using Windows.UI.Xaml.Shapes;
 
 namespace Telegram.Controls
 {
@@ -67,6 +65,45 @@ namespace Telegram.Controls
     /// as a centre and a size, plus a free angle the image turns by about that centre. That is
     /// <see cref="ImageGeneration"/>'s shape, so nothing is converted on the way out.
     /// </summary>
+    /// <summary>
+    /// A crop, its turns and its mirror, as <see cref="ImageCropper.GetState"/> took them.
+    /// </summary>
+    public sealed class ImageCropperState
+    {
+        internal ImageCropperState(int quarterTurns, bool mirrored, double angle, Point center, Size cropSize, BitmapProportions proportions)
+        {
+            QuarterTurns = quarterTurns;
+            Mirrored = mirrored;
+            Angle = angle;
+            Center = center;
+            CropSize = cropSize;
+            Proportions = proportions;
+        }
+
+        internal int QuarterTurns { get; }
+
+        internal bool Mirrored { get; }
+
+        internal double Angle { get; }
+
+        internal Point Center { get; }
+
+        internal Size CropSize { get; }
+
+        internal BitmapProportions Proportions { get; }
+
+        public bool Matches(ImageCropperState other)
+        {
+            return other != null
+                && QuarterTurns == other.QuarterTurns
+                && Mirrored == other.Mirrored
+                && Angle == other.Angle
+                && Center == other.Center
+                && CropSize == other.CropSize
+                && Proportions == other.Proportions;
+        }
+    }
+
     public partial class ImageCropper : ContentControl
     {
         private const double MaximumAngle = 45;
@@ -83,13 +120,12 @@ namespace Telegram.Controls
         }
 
         private readonly Dictionary<uint, Point> m_pointers = new();
-        private readonly List<ImageCropperThumb> m_thumbs = new();
 
         private Grid LayoutRoot;
         private FrameworkElement ImageThumb;
         private Image ImageViewer;
         private FrameworkElement PanSurface;
-        private Path Clip;
+        private XamlPath Clip;
         private Grid ThumbsContainer;
         private UIElement MajorGrid;
         private UIElement MinorGrid;
@@ -162,6 +198,12 @@ namespace Telegram.Controls
         public event EventHandler Changed;
 
         /// <summary>
+        /// Raised once the source is shown, with the image as decoded for it: upright and at most
+        /// 1280 pixels on its longer side.
+        /// </summary>
+        public event EventHandler<SoftwareBitmap> SourceDecoded;
+
+        /// <summary>
         /// Raised whenever the content moves on screen, every frame of an animation included.
         /// </summary>
         public event EventHandler ViewChanged;
@@ -183,7 +225,7 @@ namespace Telegram.Controls
             MajorGrid = GetTemplateChild(nameof(MajorGrid)) as UIElement;
             MinorGrid = GetTemplateChild(nameof(MinorGrid)) as UIElement;
 
-            Clip = GetTemplateChild(nameof(Clip)) as Path;
+            Clip = GetTemplateChild(nameof(Clip)) as XamlPath;
 
             ImageThumb.RenderTransform = m_imageTransform = new MatrixTransform();
             LayoutRoot.Clip = m_layoutClip = new RectangleGeometry();
@@ -205,8 +247,6 @@ namespace Telegram.Controls
             AttachThumb("BottomLeftThumb", Edges.Bottom | Edges.Left, NESWThumb_PointerEntered);
             AttachThumb("BottomRightThumb", Edges.Bottom | Edges.Right, NWSEThumb_PointerEntered);
 
-            UpdateThumbs();
-
             if (Clip != null)
             {
                 SetMask(m_mask);
@@ -217,8 +257,6 @@ namespace Telegram.Controls
         {
             if (GetTemplateChild(name) is ImageCropperThumb thumb)
             {
-                m_thumbs.Add(thumb);
-
                 thumb.Tag = edges;
                 thumb.PointerEntered += entered;
                 thumb.PointerExited += Thumb_PointerExited;
@@ -316,8 +354,9 @@ namespace Telegram.Controls
         /// the image, then slides the centre back inside. A turned rectangle fits inside an upright
         /// one exactly when its bounding box does.
         ///
-        /// A frame may instead be larger than the image along either axis, up to holding all of it.
-        /// Along such an axis the image stays inside the frame rather than covering it.
+        /// A frame is measured along its own axes instead, against the image's bounds there: it may
+        /// be larger than them along either axis, up to holding all of them, and along such an axis
+        /// the bounds stay inside the frame rather than covering it.
         /// </summary>
         private void Constrain()
         {
@@ -329,7 +368,6 @@ namespace Telegram.Controls
 
             if (m_frame)
             {
-                // The image's bounds along the frame's own axes.
                 var imageWidth = oriented.Width * cos + oriented.Height * sin;
                 var imageHeight = oriented.Width * sin + oriented.Height * cos;
 
@@ -338,20 +376,29 @@ namespace Telegram.Controls
                 {
                     m_cropSize = new Size(m_cropSize.Width * fit, m_cropSize.Height * fit);
                 }
+
+                // The image's centre from the frame's, turned into the frame's axes. Clamped in the
+                // image's axes instead, a turned frame would stand in for its own bounding box, much
+                // larger at 45 degrees: the image could leave the frame, and stop short of its edges.
+                var offset = Rotate(oriented.Width / 2 - m_center.X, oriented.Height / 2 - m_center.Y, m_angle);
+                var limitX = Math.Abs(imageWidth - m_cropSize.Width) / 2;
+                var limitY = Math.Abs(imageHeight - m_cropSize.Height) / 2;
+
+                var clamped = Rotate(Math.Clamp(offset.X, -limitX, limitX), Math.Clamp(offset.Y, -limitY, limitY), -m_angle);
+
+                m_center = new Point(oriented.Width / 2 - clamped.X, oriented.Height / 2 - clamped.Y);
+                return;
             }
 
             var boundsWidth = m_cropSize.Width * cos + m_cropSize.Height * sin;
             var boundsHeight = m_cropSize.Width * sin + m_cropSize.Height * cos;
 
-            if (!m_frame)
+            var shrink = Math.Min(oriented.Width / boundsWidth, oriented.Height / boundsHeight);
+            if (shrink < 1)
             {
-                var shrink = Math.Min(oriented.Width / boundsWidth, oriented.Height / boundsHeight);
-                if (shrink < 1)
-                {
-                    m_cropSize = new Size(m_cropSize.Width * shrink, m_cropSize.Height * shrink);
-                    boundsWidth *= shrink;
-                    boundsHeight *= shrink;
-                }
+                m_cropSize = new Size(m_cropSize.Width * shrink, m_cropSize.Height * shrink);
+                boundsWidth *= shrink;
+                boundsHeight *= shrink;
             }
 
             var halfWidth = boundsWidth / 2;
@@ -845,7 +892,7 @@ namespace Telegram.Controls
 
         private void Thumb_PointerExited(object sender, PointerRoutedEventArgs e)
         {
-            WindowContext.SetPointerCursor(PointerCursorType.Arrow);
+            this.SetPointerCursor(PointerCursorType.Arrow);
         }
 
         private void Thumb_PointerPressed(object sender, PointerRoutedEventArgs e)
@@ -1093,8 +1140,9 @@ namespace Telegram.Controls
 
                 // Growing about the centre, a crop against a border could not grow at all from a
                 // side handle: slide the other axis back inside the image instead, and back off
-                // only as far as no slide can make up for.
-                if (horizontal != vertical && !Fits(left, top, right, bottom))
+                // only as far as no slide can make up for. Not a frame, which may reach past the
+                // image: Constrain settles it after the drag.
+                if (horizontal != vertical && !m_frame && !Fits(left, top, right, bottom))
                 {
                     var low = 0d;
                     var high = 1d;
@@ -1297,6 +1345,11 @@ namespace Telegram.Controls
 
             var oriented = OrientedSize;
 
+            if (m_frame)
+            {
+                return FitsFrame(left, top, right, bottom, oriented, Epsilon);
+            }
+
             var radians = -m_angle * Math.PI / 180;
             var sin = Math.Sin(radians);
             var cos = Math.Cos(radians);
@@ -1313,24 +1366,53 @@ namespace Telegram.Controls
             }
         }
 
+        // Constrain's rule for a frame, measured along the frame's axes against the image's bounds
+        // there: the frame may be larger than them along either axis, but not along both, and along
+        // such an axis they stay inside it rather than covering it.
+        private bool FitsFrame(double left, double top, double right, double bottom, Size oriented, double epsilon)
+        {
+            var radians = m_angle * Math.PI / 180;
+            var sin = Math.Abs(Math.Sin(radians));
+            var cos = Math.Abs(Math.Cos(radians));
+
+            var imageWidth = oriented.Width * cos + oriented.Height * sin;
+            var imageHeight = oriented.Width * sin + oriented.Height * cos;
+
+            var width = right - left;
+            var height = bottom - top;
+
+            if (width > imageWidth + epsilon && height > imageHeight + epsilon)
+            {
+                return false;
+            }
+
+            // The image's centre from the frame's, in the frame's axes.
+            var offset = Rotate(oriented.Width / 2 - m_dragCenter.X, oriented.Height / 2 - m_dragCenter.Y, m_angle);
+            var x = offset.X - (left + right) / 2;
+            var y = offset.Y - (top + bottom) / 2;
+
+            return Math.Abs(x) <= Math.Abs(imageWidth - width) / 2 + epsilon
+                && Math.Abs(y) <= Math.Abs(imageHeight - height) / 2 + epsilon;
+        }
+
         private void NWSEThumb_PointerEntered(object sender, PointerRoutedEventArgs e)
         {
-            WindowContext.SetPointerCursor(PointerCursorType.SizeNorthwestSoutheast);
+            this.SetPointerCursor(PointerCursorType.SizeNorthwestSoutheast);
         }
 
         private void NESWThumb_PointerEntered(object sender, PointerRoutedEventArgs e)
         {
-            WindowContext.SetPointerCursor(PointerCursorType.SizeNortheastSouthwest);
+            this.SetPointerCursor(PointerCursorType.SizeNortheastSouthwest);
         }
 
         private void WEThumb_PointerEntered(object sender, PointerRoutedEventArgs e)
         {
-            WindowContext.SetPointerCursor(PointerCursorType.SizeWestEast);
+            this.SetPointerCursor(PointerCursorType.SizeWestEast);
         }
 
         private void NSThumb_PointerEntered(object sender, PointerRoutedEventArgs e)
         {
-            WindowContext.SetPointerCursor(PointerCursorType.SizeNorthSouth);
+            this.SetPointerCursor(PointerCursorType.SizeNorthSouth);
         }
 
         #endregion
@@ -1557,6 +1639,38 @@ namespace Telegram.Controls
             m_area = FitArea(m_cropSize);
 
             AnimateFrom(GetStartPosition(position, scale, angle, new Point(source.X, source.Y), mirror), scale, angle, area, 250, mirror);
+
+            Changed?.Invoke(this, EventArgs.Empty);
+        }
+
+        /// <summary>
+        /// The crop, the turns and the mirror as they are now, for <see cref="SetState"/>.
+        /// </summary>
+        public ImageCropperState GetState()
+        {
+            return new ImageCropperState(m_quarterTurns, m_mirrored, m_angle, m_center, m_cropSize, m_proportions);
+        }
+
+        /// <summary>
+        /// Puts back what <see cref="GetState"/> took, at once.
+        /// </summary>
+        public void SetState(ImageCropperState state)
+        {
+            if (!m_hasSource || state == null)
+            {
+                return;
+            }
+
+            StopAnimation();
+
+            m_quarterTurns = state.QuarterTurns;
+            m_mirrored = state.Mirrored;
+            m_angle = state.Angle;
+            m_center = state.Center;
+            m_cropSize = state.CropSize;
+            m_proportions = state.Proportions;
+
+            Refit();
 
             Changed?.Invoke(this, EventArgs.Empty);
         }
@@ -1812,27 +1926,15 @@ namespace Telegram.Controls
         public ImageCropperMask Mask => m_mask;
 
         /// <summary>
-        /// The crop is a fixed frame of the locked proportions that the image moves and zooms
-        /// under, and it may be zoomed out until the image fits inside it, leaving it empty
-        /// around the image. It has no handles. Set before the source.
+        /// The crop is a frame of the locked proportions that the image moves and zooms under, and
+        /// it may be zoomed out until the image fits inside it, leaving it empty around the image.
+        /// Its handles resize it at those proportions, which is zooming by other means. Set before
+        /// the source.
         /// </summary>
         public bool IsFrame
         {
             get => m_frame;
-            set
-            {
-                m_frame = value;
-                UpdateThumbs();
-            }
-        }
-
-        // Only the handles: the grids inside the same container still show while panning and turning.
-        private void UpdateThumbs()
-        {
-            foreach (var thumb in m_thumbs)
-            {
-                thumb.Visibility = m_frame ? Visibility.Collapsed : Visibility.Visible;
-            }
+            set => m_frame = value;
         }
 
         #endregion
@@ -1843,24 +1945,32 @@ namespace Telegram.Controls
         {
             try
             {
-                SoftwareBitmapSource source;
-                using (var fileStream = await ImageHelper.OpenReadAsync(file))
-                {
-                    var decoder = await BitmapDecoder.CreateAsync(fileStream);
-                    var transform = ImageHelper.ComputeScalingTransformForSourceImage(decoder);
+                // Off the UI thread from the start: a large PNG has no reduced decode, so it is
+                // read whole, and none of that should wait on the UI thread in between.
+                var software = await Task.Run(() => DecodeAsync(file));
 
-                    // Upright only: the edit's own turns and mirror are part of the view transform.
-                    var software = await decoder.GetSoftwareBitmapAsync(BitmapPixelFormat.Bgra8, BitmapAlphaMode.Premultiplied, transform, ExifOrientationMode.RespectExifOrientation, ColorManagementMode.DoNotColorManage);
-                    source = new SoftwareBitmapSource();
-                    await source.SetBitmapAsync(software);
+                var source = new SoftwareBitmapSource();
+                await source.SetBitmapAsync(software);
 
-                    SetSource(source, software.PixelWidth, software.PixelHeight, rotation, flip, angle, proportions, cropRectangle);
-                }
+                SetSource(source, software.PixelWidth, software.PixelHeight, rotation, flip, angle, proportions, cropRectangle);
+
+                SourceDecoded?.Invoke(this, software);
             }
             catch
             {
                 // TODO: decide how to handle failures in opening the image
             }
+        }
+
+        // Upright only: the edit's own turns and mirror are part of the view transform.
+        private static async Task<SoftwareBitmap> DecodeAsync(StorageFile file)
+        {
+            using var fileStream = await ImageHelper.OpenReadAsync(file);
+
+            var decoder = await BitmapDecoder.CreateAsync(fileStream);
+            var transform = ImageHelper.ComputeScalingTransformForSourceImage(decoder);
+
+            return await decoder.GetSoftwareBitmapAsync(BitmapPixelFormat.Bgra8, BitmapAlphaMode.Premultiplied, transform, ExifOrientationMode.RespectExifOrientation, ColorManagementMode.DoNotColorManage);
         }
 
         private void SetSource(ImageSource source, double width, double height, ImageRotation rotation, ImageFlip flip, double angle, BitmapProportions proportions, Rect? cropRectangle)

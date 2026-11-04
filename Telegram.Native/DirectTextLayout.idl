@@ -106,6 +106,10 @@ namespace Telegram.Native
 
         Windows.Foundation.Size Measure(Double availableWidth);
 
+        // The narrowest the text can be laid out without breaking a word, and its widest line
+        // when nothing wraps it: what a table sizes a column from. Neither depends on the width.
+        Windows.Foundation.Numerics.Vector2 ContentWidths();
+
         // The width the caller shows the text in, when that is wider than Measure left the box:
         // a text not drawn from the leading edge throughout - right to left, centred, or both
         // ways - is laid out again in it, so that each paragraph sits against its own edge of
@@ -136,7 +140,7 @@ namespace Telegram.Native
         // rendering device is replaced - so a brush set on it once never has to be set again.
         // Null only when there is nothing to draw or no surface to be had: a surface whose draw
         // failed comes back too, and is drawn when the device is replaced.
-        Windows.UI.Composition.CompositionDrawingSurface Render(Windows.UI.Color color, Double rasterizationScale);
+        UIComposition.CompositionDrawingSurface Render(Windows.UI.Color color, Double rasterizationScale);
 
         // Whether that surface is a virtual one, which a long edited text on the analyzer is
         // drawn into: only the tiles in the viewport and a margin around it are drawn, so the

@@ -54,7 +54,6 @@ using Windows.ApplicationModel.Activation;
 using Windows.ApplicationModel.AppService;
 using Windows.ApplicationModel.ExtendedExecution;
 using Windows.UI.Notifications;
-using Windows.UI.ViewManagement;
 using Windows.UI.Xaml;
 using Windows.UI.Xaml.Controls;
 
@@ -102,6 +101,10 @@ namespace Telegram
         {
             NightModeService.Current.UpdateTimer();
 
+#if UNPACKAGED
+            TaskbarButton.OnWindowActivated(window, active);
+#endif
+
             var navigation = window.GetNavigationService();
             if (navigation != null)
             {
@@ -113,11 +116,17 @@ namespace Telegram
             }
         }
 
+        // Microsoft.UI.Xaml.Application has no OnBackgroundActivated: a packaged desktop app is
+        // handed a background activation through AppInstance like every other kind, and it cannot
+        // host the in-process app service this reads either - which is why Package.Win32.xslt,
+        // shared with the WinUI flavour, deletes the windows.appService extension outright. The
+        // toast half still has to be re-hung somewhere.
+#if !WINUI3
         protected override async void OnBackgroundActivated(BackgroundActivatedEventArgs args)
         {
             base.OnBackgroundActivated(args);
 
-            if (args.TaskInstance.TriggerDetails is AppServiceTriggerDetails appService && string.Equals(appService.CallerPackageFamilyName, Package.Current.Id.FamilyName))
+            if (args.TaskInstance.TriggerDetails is AppServiceTriggerDetails appService && string.Equals(appService.CallerPackageFamilyName, AppIdentity.FamilyName))
             {
                 BridgeApplicationContext.Connect(appService.AppServiceConnection, args.TaskInstance);
             }
@@ -134,21 +143,13 @@ namespace Telegram
                         return;
                     }
 
-                    var session = LifetimeService.Current.ActiveItem.Id;
-                    if (data.TryGetValue("session", out string value) && int.TryParse(value, out int result))
-                    {
-                        session = result;
-                    }
-
-                    if (LifetimeService.Current.TryResolve(session, out INotificationsService service))
-                    {
-                        await service.ProcessAsync(data);
-                    }
+                    await Toast.ProcessAsync(data);
                 }
 
                 deferral.Complete();
             }
         }
+#endif
 
         public override void OnInitialize(IActivatedEventArgs args)
         {
@@ -203,9 +204,8 @@ namespace Telegram
 
                 if (startKind != StartKind.Launch && window.IsInMainView)
                 {
-                    var view = ApplicationView.GetForCurrentView();
-                    await ApplicationViewSwitcher.TryShowAsStandaloneAsync(view.Id);
-                    //view.TryResizeView(WindowContext.Current.Bounds.ToSize());
+                    await window.TryShowAsStandaloneAsync();
+                    //window.TryResizeView(window.Bounds.ToSize());
                 }
             }
             else if (window.Content is ShareWindow sharePage)
@@ -269,17 +269,24 @@ namespace Telegram
             await RequestExtendedExecutionSessionAsync();
             await Toast.RegisterBackgroundTasks();
 
-            try
+            // The tile is the package's own, so there is nothing to clear where there is no package.
+            if (ApiInfo.HasPackageIdentity)
             {
-                TileUpdateManager.CreateTileUpdaterForApplication("App").Clear();
+                try
+                {
+                    TileUpdateManager.CreateTileUpdaterForApplication("App").Clear();
+                }
+                catch { }
             }
-            catch { }
 
-            try
+            if (Toast.ApplicationId is string applicationId)
             {
-                ToastNotificationManager.History.Clear("App");
+                try
+                {
+                    ToastNotificationManager.History.Clear(applicationId);
+                }
+                catch { }
             }
-            catch { }
 
             if (Constants.RELEASE && startKind == StartKind.Launch)
             {
@@ -298,7 +305,15 @@ namespace Telegram
                 await BridgeApplicationContext.AddLoopbackExemptionAsync();
             }
 
+#if !WINUI3
+            // Nothing prelaunches a desktop process, and CoreApplication throws in one.
             Windows.ApplicationModel.Core.CoreApplication.EnablePrelaunch(true);
+#endif
+
+#if UNPACKAGED
+            // Here rather than in LaunchAsync above: an unpackaged start is always an activation.
+            UnpackagedUpdates.RemoveLeftovers();
+#endif
 
             if (updateService != null)
             {
@@ -308,7 +323,9 @@ namespace Telegram
 
         private async Task RequestExtendedExecutionSessionAsync()
         {
-            if (_extendedSession == null && ApiInfo.IsDesktop)
+            // The session keeps a suspended app running, and only the app model suspends one: an
+            // unpackaged host is an ordinary process that nothing is going to stop.
+            if (_extendedSession == null && ApiInfo.IsDesktop && ApiInfo.HasPackageIdentity)
             {
                 var session = new ExtendedExecutionSession();
                 session.Reason = ExtendedExecutionReason.Unspecified;

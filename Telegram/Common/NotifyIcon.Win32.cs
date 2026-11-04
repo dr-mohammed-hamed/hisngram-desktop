@@ -6,7 +6,7 @@
 //
 
 // Shared verbatim with Telegram.Stub, which links this file: the stub draws the notification icon
-// for the UWP flavour, and the Win32 flavour draws the same one in process. Two copies of a tray
+// for the UWP flavour, and the WinUI flavour draws the same one in process. Two copies of a tray
 // icon would drift, and the behaviour has to be identical either way.
 //
 // Nullable is off because the two projects disagree about it.
@@ -31,6 +31,9 @@ namespace Telegram.Common
     public unsafe partial class NotifyIcon
     {
         private const int WM_DESTROY = 0x0002;
+        private const int WM_NCDESTROY = 0x0082;
+        private const int WM_QUERYENDSESSION = 0x0011;
+        private const int WM_ENDSESSION = 0x0016;
         private const int WM_USER = 0x0400;
         private const int WM_LBUTTONUP = 0x0202;
         private const int WM_RBUTTONUP = 0x0205;
@@ -50,6 +53,11 @@ namespace Telegram.Common
         private uint _taskbarRestart;
         private IntPtr _menu;
         private readonly WndProc _wndProcDelegate;
+
+        // The window calls into _wndProcDelegate for as long as it exists, whoever still holds
+        // this object - a Dispose posted from another thread arrives after the caller let go.
+        private GCHandle _keepAlive;
+        private IntPtr _className;
 
 
         private readonly Func<NotifyIconIcon, IntPtr> _resolve;
@@ -82,8 +90,9 @@ namespace Telegram.Common
 
         private void CreateMessageWindow()
         {
-            // Allocated for the life of the process: the class outlives every window made from it.
-            var className = Marshal.StringToHGlobalUni("TelegramNotifyIconWindow");
+            // Registered per icon and unregistered with its window: the class carries this
+            // instance's WndProc, so the next icon cannot reuse it.
+            var className = _className = Marshal.StringToHGlobalUni("TelegramNotifyIconWindow");
 
             WNDCLASS wc = new WNDCLASS
             {
@@ -107,6 +116,8 @@ namespace Telegram.Common
             {
                 throw new Exception($"CreateWindowEx failed with error: {Marshal.GetLastWin32Error()}");
             }
+
+            _keepAlive = GCHandle.Alloc(this);
 
             _taskbarRestart = NativeMethods.RegisterWindowMessage("TaskbarCreated");
         }
@@ -149,8 +160,27 @@ namespace Telegram.Common
             switch (msg)
             {
                 case WM_DISPOSE:
-                    RemoveTrayIcon();
-                    Closed?.Invoke(this, EventArgs.Empty);
+                    Destroy();
+                    return IntPtr.Zero;
+
+                // The window is invisible but top level, so it is asked like any other - which is
+                // what makes it the right place to hear about a shutdown. The answer is left to
+                // DefWindowProc, which allows it: refusing here is what would hold the session up.
+                case WM_QUERYENDSESSION:
+                    SessionEnding?.Invoke(this, EventArgs.Empty);
+                    break;
+
+                // The answer to that question, which is not always yes: another app may refuse,
+                // and then wParam is FALSE and everything carries on.
+                case WM_ENDSESSION:
+                    if (wParam != IntPtr.Zero)
+                    {
+                        SessionEnded?.Invoke(this, EventArgs.Empty);
+                    }
+                    else
+                    {
+                        SessionEndCancelled?.Invoke(this, EventArgs.Empty);
+                    }
                     break;
 
                 case WM_USER:
@@ -179,7 +209,16 @@ namespace Telegram.Common
                     break;
 
                 case WM_DESTROY:
-                    Dispose();
+                    RemoveTrayIcon();
+                    NativeMethods.DestroyIcon(_iconHandle);
+                    NativeMethods.DestroyMenu(_menu);
+                    AppDomain.CurrentDomain.ProcessExit -= OnProcessExit;
+                    Closed?.Invoke(this, EventArgs.Empty);
+                    break;
+
+                case WM_NCDESTROY:
+                    _hwnd = IntPtr.Zero;
+                    _keepAlive.Free();
                     break;
             }
 
@@ -212,6 +251,29 @@ namespace Telegram.Common
         public event EventHandler Click;
 
         public event EventHandler Exit;
+
+        /// <summary>
+        /// Windows is asking whether the session may end - a shutdown, a restart or a sign out.
+        /// It may still be refused, by this app or another, so this says "probably" and
+        /// <see cref="SessionEndCancelled"/> is what takes it back.
+        ///
+        /// A host that keeps itself alive for a notification area icon has to stop doing that now:
+        /// the answer is due, and holding the session up is what blocks a shutdown - and with it
+        /// the app's own update.
+        /// </summary>
+        public event EventHandler SessionEnding;
+
+        /// <summary>
+        /// The session is ending, for certain. This is what SystemEvents.SessionEnded reports, and
+        /// the point at which anything that must not outlive the session has to go.
+        /// </summary>
+        public event EventHandler SessionEnded;
+
+        /// <summary>
+        /// The end was called off - something refused it. Anything <see cref="SessionEnding"/> put
+        /// aside has to come back.
+        /// </summary>
+        public event EventHandler SessionEndCancelled;
 
         const uint IMAGE_ICON = 1;
         const uint LR_DEFAULTCOLOR = 0x0;
@@ -248,15 +310,37 @@ namespace Telegram.Common
 
         public void Dispose()
         {
-            var sameThread = NativeMethods.GetWindowThreadProcessId(_hwnd, out _) == NativeMethods.GetCurrentThreadId();
+            var hwnd = _hwnd;
+            if (hwnd == IntPtr.Zero)
+            {
+                return;
+            }
+
+            var sameThread = NativeMethods.GetWindowThreadProcessId(hwnd, out _) == NativeMethods.GetCurrentThreadId();
             if (sameThread)
             {
-                RemoveTrayIcon();
-                Closed?.Invoke(this, EventArgs.Empty);
+                Destroy();
             }
             else
             {
-                NativeMethods.PostMessage(_hwnd, WM_DISPOSE, IntPtr.Zero, IntPtr.Zero);
+                NativeMethods.PostMessage(hwnd, WM_DISPOSE, IntPtr.Zero, IntPtr.Zero);
+            }
+        }
+
+        // WM_DESTROY takes the icon away and WM_NCDESTROY lets go of this object, both inside
+        // DestroyWindow; the class can only go once its last window has.
+        private void Destroy()
+        {
+            if (_hwnd != IntPtr.Zero)
+            {
+                NativeMethods.DestroyWindow(_hwnd);
+            }
+
+            if (_className != IntPtr.Zero)
+            {
+                NativeMethods.UnregisterClass(_className, IntPtr.Zero);
+                Marshal.FreeHGlobal(_className);
+                _className = IntPtr.Zero;
             }
         }
 
@@ -316,7 +400,7 @@ namespace Telegram.Common
                     hWnd = _hwnd,
                     uID = 1
                 };
-                NativeMethods.Shell_NotifyIcon(0x00000001, ref data); // NIM_DELETE
+                NativeMethods.Shell_NotifyIcon(0x00000002, ref data); // NIM_DELETE
             }
         }
 
@@ -387,6 +471,18 @@ namespace Telegram.Common
             [LibraryImport("user32.dll", SetLastError = true)]
             [return: MarshalAs(UnmanagedType.Bool)]
             public static partial bool DestroyIcon(IntPtr hIcon);
+
+            [LibraryImport("user32.dll", SetLastError = true)]
+            [return: MarshalAs(UnmanagedType.Bool)]
+            public static partial bool DestroyWindow(IntPtr hWnd);
+
+            [LibraryImport("user32.dll", EntryPoint = "UnregisterClassW", SetLastError = true)]
+            [return: MarshalAs(UnmanagedType.Bool)]
+            public static partial bool UnregisterClass(IntPtr lpClassName, IntPtr hInstance);
+
+            [LibraryImport("user32.dll", SetLastError = true)]
+            [return: MarshalAs(UnmanagedType.Bool)]
+            public static partial bool DestroyMenu(IntPtr hMenu);
 
             [LibraryImport("user32.dll", SetLastError = true)]
             public static partial IntPtr CreatePopupMenu();

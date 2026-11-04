@@ -14,7 +14,6 @@ using Telegram.Common;
 using Telegram.Td;
 using Telegram.Td.Api;
 using Windows.Globalization;
-using Windows.Storage;
 using Windows.UI.Xaml;
 
 namespace Telegram.Services
@@ -74,7 +73,7 @@ namespace Telegram.Services
 
         public LocaleService()
         {
-            _languagePath = Path.Combine(ApplicationData.Current.LocalFolder.Path, "langpack");
+            _languagePath = Path.Combine(AppPaths.LocalPath, "langpack");
 
             _languageCode = AppSettings.LanguagePackId;
             _languageBase = AppSettings.LanguageBaseId;

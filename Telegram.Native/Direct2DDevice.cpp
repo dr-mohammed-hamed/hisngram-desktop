@@ -4,6 +4,7 @@
 #include "Direct2DDevice.g.cpp"
 #endif
 
+#include "AppModelPaths.h"
 #include "SVG/nanosvg.h"
 #include "StringUtils.h"
 #include "Helpers\COMHelper.h"
@@ -21,20 +22,19 @@
 
 #include <shcore.h>
 #include <propkey.h>
+#include <dxgi1_3.h>
 
 #include <winrt/Windows.ApplicationModel.h>
 #include <winrt/Windows.Foundation.Collections.h>
 #include <winrt/Windows.Graphics.Effects.h>
-#include <winrt/Windows.UI.Xaml.Media.Imaging.h>
 #include <winrt/Windows.Security.Cryptography.h>
-#include <windows.ui.xaml.media.dxinterop.h>
 
 #include <BufferSurface.h>
 
 using namespace D2D1;
 using namespace winrt::Windows::ApplicationModel;
-using namespace winrt::Windows::Graphics::DirectX;
-using namespace winrt::Windows::UI::Xaml::Media::Imaging;
+using namespace winrt::GraphicsDirectX;
+using namespace winrt::UIXaml::Media::Imaging;
 
 namespace winrt::Telegram::Native::implementation
 {
@@ -439,8 +439,14 @@ namespace winrt::Telegram::Native::implementation
         }
 
         auto compositorInterop = m_compositor.as<abi::ICompositorInterop>();
+#ifdef WINUI3
+        // The Windows App SDK declares the interop with the projected type, not an ABI one.
+        winrt::UIComposition::ICompositionGraphicsDevice deviceInterop{ nullptr };
+        winrt::check_hresult(compositorInterop->CreateGraphicsDevice(m_d2dDevice.get(), &deviceInterop));
+#else
         winrt::com_ptr<abi::ICompositionGraphicsDevice> deviceInterop;
         winrt::check_hresult(compositorInterop->CreateGraphicsDevice(m_d2dDevice.get(), deviceInterop.put()));
+#endif
 
         auto device = deviceInterop.as<CompositionGraphicsDevice>();
         m_graphicsDevices.push_back(device);
@@ -452,6 +458,44 @@ namespace winrt::Telegram::Native::implementation
     {
         std::lock_guard const guard(m_criticalSection);
         std::erase(m_graphicsDevices, device);
+    }
+
+    void Direct2DDevice::Trim()
+    {
+        winrt::com_ptr<ID3D11Device> d3dDevice;
+
+        {
+            std::lock_guard const guard(m_criticalSection);
+            d3dDevice = m_d3dDevice;
+        }
+
+        if (d3dDevice == nullptr)
+        {
+            return;
+        }
+
+        winrt::com_ptr<ID3D11DeviceContext> context;
+        d3dDevice->GetImmediateContext(context.put());
+
+        // Direct2D uses the immediate context from other threads, under this lock. No ClearState,
+        // which the documentation asks for before Trim: the context is Direct2D's as much as ours.
+        auto multithread = m_d2dFactory.try_as<ID2D1Multithread>();
+        if (multithread)
+        {
+            multithread->Enter();
+        }
+
+        context->Flush();
+
+        if (auto dxgiDevice = d3dDevice.try_as<IDXGIDevice3>())
+        {
+            dxgiDevice->Trim();
+        }
+
+        if (multithread)
+        {
+            multithread->Leave();
+        }
     }
 
     void Direct2DDevice::WaitForCompositorClock()
@@ -489,121 +533,6 @@ namespace winrt::Telegram::Native::implementation
         {
             Sleep(16);
         }
-    }
-
-    struct CommitState
-    {
-        winrt::handle completed{ CreateEventW(nullptr, FALSE, FALSE, nullptr) };
-
-        // Sequence numbers rather than a count. Commits are taken in order, so a completion also
-        // accounts for the requests before it, including any whose own completion never arrives:
-        // those made as the system went to sleep did not, and counting them shut the gate for good.
-        int64_t requested{ 0 };
-        std::atomic<int64_t> taken{ 0 };
-
-        // The last request WaitForCommit made with nothing drawn, to find out whether the
-        // compositor is committing at all.
-        int64_t probe{ 0 };
-    };
-
-    static std::shared_ptr<CommitState> const& Commits()
-    {
-        // Per thread, because Win32 windows share a device and each has its own flusher. Shared with
-        // the completions, which can outlive both the wait and the thread once the wait times out.
-        thread_local auto s_commits = std::make_shared<CommitState>();
-        return s_commits;
-    }
-
-    static void TakeCommit(std::shared_ptr<CommitState> const& commits, int64_t sequence)
-    {
-        auto taken = commits->taken.load();
-        while (taken < sequence && !commits->taken.compare_exchange_weak(taken, sequence))
-        {
-        }
-
-        SetEvent(commits->completed.get());
-    }
-
-    static bool SendCommit(Compositor const& compositor, winrt::Windows::System::DispatcherQueue const& queue, std::shared_ptr<CommitState> const& commits)
-    {
-        auto sequence = ++commits->requested;
-
-        // Asked for on the compositor's own thread, never from this one. From here, each request
-        // wakes the UI thread inside whatever synchronous COM call it is making, and a XAML timer
-        // that runs there under an event handler - LaunchUriAsync in a link's Click - fails fast
-        // in OnReentrancyProtectedWindowMessage. A queued item waits for the message loop.
-        try
-        {
-            if (queue.TryEnqueue([compositor, commits, sequence]
-            {
-                try
-                {
-                    compositor.RequestCommitAsync().Completed([commits, sequence](auto&&, auto&&)
-                    {
-                        TakeCommit(commits, sequence);
-                    });
-                }
-                catch (winrt::hresult_error const&)
-                {
-                    // The compositor is going away with its window, and there is nothing left to wait for.
-                    TakeCommit(commits, sequence);
-                }
-            }))
-            {
-                return true;
-            }
-        }
-        catch (winrt::hresult_error const&)
-        {
-        }
-
-        // The thread is shutting down with its window.
-        commits->requested--;
-        return false;
-    }
-
-    bool Direct2DDevice::RequestCommit()
-    {
-        auto const& commits = Commits();
-
-        if (m_compositor == nullptr || m_commitQueue == nullptr || !commits->completed)
-        {
-            return false;
-        }
-
-        return SendCommit(m_compositor, m_commitQueue, commits);
-    }
-
-    bool Direct2DDevice::WaitForCommit(int32_t inFlight, int32_t timeoutMs)
-    {
-        auto const& commits = Commits();
-
-        if (!commits->completed)
-        {
-            return true;
-        }
-
-        auto deadline = GetTickCount64() + timeoutMs;
-
-        while (commits->requested - commits->taken.load() > inFlight)
-        {
-            auto now = GetTickCount64();
-            if (now >= deadline || WaitForSingleObject(commits->completed.get(), static_cast<DWORD>(deadline - now)) != WAIT_OBJECT_0)
-            {
-                // An empty commit, one at a time, so that lost completions are not waited for
-                // forever: taken, it accounts for them. A compositor that is not committing at all -
-                // a minimized window, a stalled UI thread - leaves it waiting with the rest, and the
-                // gate shut.
-                if (m_compositor && m_commitQueue && commits->taken.load() >= commits->probe && SendCommit(m_compositor, m_commitQueue, commits))
-                {
-                    commits->probe = commits->requested;
-                }
-
-                return commits->requested - commits->taken.load() <= inFlight;
-            }
-        }
-
-        return true;
     }
 
     winrt::Telegram::Native::SurfaceImage Direct2DDevice::Create(int32_t pixelWidth, int32_t pixelHeight)
@@ -1285,8 +1214,7 @@ namespace winrt::Telegram::Native::implementation
         // so Windows 11 only: Windows 10 fails the constructor with E_NOINTERFACE.
         if (m_compositor)
         {
-            m_dispatcherQueue = winrt::Windows::System::DispatcherQueue::GetForCurrentThread();
-            m_commitQueue = m_dispatcherQueue;
+            m_dispatcherQueue = winrt::UIDispatching::DispatcherQueue::GetForCurrentThread();
         }
 
         if (m_dispatcherQueue)
@@ -1320,7 +1248,7 @@ namespace winrt::Telegram::Native::implementation
 
         m_customEmoji = winrt::make_self<CustomEmojiInlineObject>();
 
-        hstring path = Package::Current().InstalledLocation().Path();
+        hstring path = AppModel::InstalledPath();
 
         auto loader = winrt::make_self<CustomFontLoader>(path + L"\\Assets\\Fonts\\Telegram.ttf", path + L"\\Assets\\Emoji\\apple.ttf");
         m_customLoader = loader.as<IDWriteFontCollectionLoader>();
@@ -1345,6 +1273,57 @@ namespace winrt::Telegram::Native::implementation
         return S_OK;
     }
 
+    static winrt::com_ptr<IDXGIAdapter1> GetHardwareAdapter(winrt::com_ptr<IDXGIFactory1> const& factory)
+    {
+        winrt::com_ptr<IDXGIAdapter1> adapter;
+        for (UINT i = 0; SUCCEEDED(factory->EnumAdapters1(i, adapter.put())); ++i)
+        {
+            DXGI_ADAPTER_DESC1 desc;
+            if (SUCCEEDED(adapter->GetDesc1(&desc)) && (desc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE) == 0)
+            {
+                return adapter;
+            }
+
+            adapter = nullptr;
+        }
+
+        return nullptr;
+    }
+
+    bool Direct2DDevice::IsAdapterStale()
+    {
+        // Runs on every access: IsCurrent stays in user mode, at about 60 ns a call.
+        if (m_dxgiFactory == nullptr || m_dxgiFactory->IsCurrent())
+        {
+            return false;
+        }
+
+        m_dxgiFactory = nullptr;
+
+        winrt::com_ptr<IDXGIFactory1> factory;
+        if (FAILED(CreateDXGIFactory1(IID_PPV_ARGS(factory.put()))))
+        {
+            return false;
+        }
+
+        auto adapter = GetHardwareAdapter(factory);
+        DXGI_ADAPTER_DESC1 desc;
+        if (adapter == nullptr || FAILED(adapter->GetDesc1(&desc)))
+        {
+            m_dxgiFactory = factory;
+            return false;
+        }
+
+        if (desc.AdapterLuid.LowPart == m_adapterLuid.LowPart && desc.AdapterLuid.HighPart == m_adapterLuid.HighPart)
+        {
+            m_dxgiFactory = factory;
+            return false;
+        }
+
+        LOGGER_INFO(L"Moving to another adapter");
+        return true;
+    }
+
     HRESULT Direct2DDevice::CreateDeviceResources()
     {
         HRESULT result;
@@ -1354,10 +1333,20 @@ namespace winrt::Telegram::Native::implementation
         // pointer without releasing it, so recreating over a live device strands it and everything
         // the display driver holds behind it.
         m_d3dDevice = nullptr;
+        m_dxgiFactory = nullptr;
+
+        // The compositor moves to the first hardware adapter of a current factory when that
+        // changes, as when a display goes away on a hybrid laptop. Ours has to follow it, or every
+        // surface we draw is copied across adapters, through system memory.
+        winrt::com_ptr<IDXGIAdapter1> adapter;
+        if (SUCCEEDED(CreateDXGIFactory1(IID_PPV_ARGS(m_dxgiFactory.put()))))
+        {
+            adapter = GetHardwareAdapter(m_dxgiFactory);
+        }
 
         winrt::com_ptr<ID3D11DeviceContext> context;
-        if (FAILED(D3D11CreateDevice(nullptr,               // specify null to use the default adapter
-            D3D_DRIVER_TYPE_HARDWARE, 0,
+        if (FAILED(D3D11CreateDevice(adapter.get(),
+            adapter ? D3D_DRIVER_TYPE_UNKNOWN : D3D_DRIVER_TYPE_HARDWARE, 0,
             creationFlags,									// optionally set debug and Direct2D compatibility flags
             NULL,											// list of feature levels this app can support
             0,												// number of possible feature levels
@@ -1386,17 +1375,33 @@ namespace winrt::Telegram::Native::implementation
         }
 
         winrt::com_ptr<IDXGIDevice> dxgiDevice = m_d3dDevice.as<IDXGIDevice>();
+
+        // Read back rather than taken from the adapter above, which WARP replaces when the
+        // hardware device fails.
+        winrt::com_ptr<IDXGIAdapter> deviceAdapter;
+        DXGI_ADAPTER_DESC deviceAdapterDesc;
+        if (SUCCEEDED(dxgiDevice->GetAdapter(deviceAdapter.put())) && SUCCEEDED(deviceAdapter->GetDesc(&deviceAdapterDesc)))
+        {
+            m_adapterLuid = deviceAdapterDesc.AdapterLuid;
+        }
+
+        // Released one at a time, just before each put(), for the same reason as m_d3dDevice: a
+        // stranded ID2D1Device keeps the device it was built on alive, and after an adapter switch
+        // that device has not been removed, so its memory stays on the other adapter.
+        m_d2dDevice = nullptr;
         ReturnIfFailed(result, m_d2dFactory->CreateDevice(dxgiDevice.get(), m_d2dDevice.put()));
 
         winrt::com_ptr<ID2D1DeviceContext> d2dContext;
         ReturnIfFailed(result, m_d2dDevice->CreateDeviceContext(D2D1_DEVICE_CONTEXT_OPTIONS_NONE, d2dContext.put()));
         m_d2dContext = d2dContext.as<ID2D1DeviceContext2>();
 
+        m_gaussianBlurEffect = nullptr;
         ReturnIfFailed(result, m_d2dContext->CreateEffect(CLSID_D2D1GaussianBlur, m_gaussianBlurEffect.put()));
         ReturnIfFailed(result, m_gaussianBlurEffect->SetValue(D2D1_GAUSSIANBLUR_PROP_BORDER_MODE, D2D1_BORDER_MODE_HARD));
 
         m_d2dContext->SetAntialiasMode(D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
 
+        m_imageEncoder = nullptr;
         ReturnIfFailed(result, m_wicFactory->CreateImageEncoder(m_d2dDevice.get(), m_imageEncoder.put()));
 
         if (m_compositor)
@@ -1416,8 +1421,13 @@ namespace winrt::Telegram::Native::implementation
             else
             {
                 auto compositorInterop = m_compositor.as<abi::ICompositorInterop>();
+#ifdef WINUI3
+                winrt::UIComposition::ICompositionGraphicsDevice deviceInterop{ nullptr };
+                ReturnIfFailed(result, compositorInterop->CreateGraphicsDevice(m_d2dDevice.get(), &deviceInterop));
+#else
                 winrt::com_ptr<abi::ICompositionGraphicsDevice> deviceInterop;
                 ReturnIfFailed(result, compositorInterop->CreateGraphicsDevice(m_d2dDevice.get(), deviceInterop.put()));
+#endif
 
                 m_compositionDevice = deviceInterop.as<CompositionGraphicsDevice>();
             }
@@ -1462,7 +1472,7 @@ namespace winrt::Telegram::Native::implementation
         m_recoveryTimer.Start();
     }
 
-    void Direct2DDevice::OnRecoveryTick(winrt::Windows::System::DispatcherQueueTimer const&, winrt::Windows::Foundation::IInspectable const&)
+    void Direct2DDevice::OnRecoveryTick(winrt::UIDispatching::DispatcherQueueTimer const&, winrt::Windows::Foundation::IInspectable const&)
     {
         // A failure is a driver that is still resetting: tried again later, and then left to the
         // next access.

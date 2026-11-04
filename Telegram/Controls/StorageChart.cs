@@ -20,9 +20,11 @@ using Telegram.Td.Api;
 using Windows.Foundation;
 using Windows.UI;
 using Windows.UI.Composition;
+using Windows.UI.Text;
 using Windows.UI.ViewManagement;
 using Windows.UI.Xaml;
 using Windows.UI.Xaml.Automation;
+using Windows.UI.Xaml.Automation.Peers;
 using Windows.UI.Xaml.Controls;
 using Windows.UI.Xaml.Hosting;
 using Windows.UI.Xaml.Input;
@@ -30,7 +32,7 @@ using Windows.UI.Xaml.Media;
 
 namespace Telegram.Controls
 {
-    // The storage and network donut, ported from Android's org.telegram.ui.Components.CacheChart.
+    // The storage and network donut.
     //
     // It owns the whole of what the pages used to assemble around it: the ring, the percentage on
     // each sector, the size in the middle, the indeterminate state, the empty state, and the icons
@@ -380,7 +382,7 @@ namespace Telegram.Controls
             _topText = new TextBlock
             {
                 Style = BootStrapper.Current.Resources["PopupTextBlockStyle"] as Style,
-                FontWeight = Windows.UI.Text.FontWeights.SemiBold,
+                FontWeight = FontWeights.SemiBold,
                 TextAlignment = TextAlignment.Center,
                 TextWrapping = TextWrapping.NoWrap,
                 TextTrimming = TextTrimming.CharacterEllipsis,
@@ -405,7 +407,7 @@ namespace Telegram.Controls
             _centerHost.Children.Add(_topText);
             _centerHost.Children.Add(_bottomText);
 
-            var check = new Windows.UI.Xaml.Shapes.Path
+            var check = new XamlPath
             {
                 Stroke = new SolidColorBrush(Color.FromArgb(0xFF, 0x55, 0xC6, 0x63)),
                 StrokeThickness = 10,
@@ -435,7 +437,7 @@ namespace Telegram.Controls
 
             // Every category the ring draws is listed underneath it, with its name and its size, so
             // there is nothing here a screen reader can reach that it cannot reach better below.
-            AutomationProperties.SetAccessibilityView(this, Windows.UI.Xaml.Automation.Peers.AccessibilityView.Raw);
+            AutomationProperties.SetAccessibilityView(this, AccessibilityView.Raw);
 
             Children.Add(_ringHost);
             Children.Add(_particleHost);
@@ -683,7 +685,7 @@ namespace Telegram.Controls
                 Width = 48,
                 Height = 20,
                 FontSize = 15,
-                FontWeight = Windows.UI.Text.FontWeights.SemiBold,
+                FontWeight = FontWeights.SemiBold,
                 Foreground = new SolidColorBrush(Colors.White),
                 TextAlignment = TextAlignment.Center,
                 HorizontalAlignment = HorizontalAlignment.Center,
@@ -909,10 +911,6 @@ namespace Telegram.Controls
         // its depth: MicaController::sc_lightThemeColor and sc_darkThemeColor. High contrast wins
         // over the theme - the system's background colour is the only one that respects the user's
         // scheme.
-        //
-        // Telegram.Host.WindowBackdrop says the same thing for the window itself, and is the place
-        // to check if these ever move. It cannot be shared from here: Host is compiled only by the
-        // Win32 flavour, and this control ships in all of them.
         private Color Behind()
         {
             if (new AccessibilitySettings().HighContrast)

@@ -48,10 +48,13 @@ namespace Telegram.Services
         Task<File> DownloadFileAsync(File file, int priority, long offset = 0, long limit = 0);
 
         void AddFileToDownloads(File file, long chatId, long messageId, int priority = 30);
-        void CancelDownloadFile(File file, bool onlyIfPending = false, bool onlyIfStreaming = false);
+        void CancelDownloadFile(File file, bool onlyIfPending = false);
         bool IsDownloadFileCanceled(int fileId);
         bool IsDownloadFileImplicit(int fileId);
-        void TrackStreamingFile(int fileId, bool streaming);
+
+        FileReadLease OpenFileRead(int fileId, FileReadRank rank, Action preempted = null);
+        void RequestFileRead(FileReadLease lease, int priority, long offset, long limit);
+        void CloseFileRead(FileReadLease lease, bool cancel);
 
         void PrepareLogs(int fileId, int verbosityLevel);
 
@@ -542,7 +545,7 @@ namespace Telegram.Services
                 InitializeFlush();
 
                 _client.Send(new SetOption("ignore_background_updates", new OptionValueBoolean(AppSettings.Diagnostics.DisableDatabase)));
-                _client.Send(new SetOption("language_pack_database_path", new OptionValueString(System.IO.Path.Combine(ApplicationData.Current.LocalFolder.Path, "langpack"))));
+                _client.Send(new SetOption("language_pack_database_path", new OptionValueString(System.IO.Path.Combine(AppPaths.LocalPath, "langpack"))));
                 _client.Send(new SetOption("localization_target", new OptionValueString(LocaleService.LANGPACK)));
                 _client.Send(new SetOption("language_pack_id", new OptionValueString(AppSettings.LanguagePackId)));
                 //_client.Send(new SetOption("online", new OptionValueBoolean(online)));
@@ -552,7 +555,7 @@ namespace Telegram.Services
                 _client.Send(new SetOption("storage_max_time_from_last_access", new OptionValueInteger(AppSettings.Diagnostics.StorageMaxTimeFromLastAccess)));
                 _client.Send(new SetTdlibParameters(
                     useTestDc: _settings.UseTestDC,
-                    databaseDirectory: System.IO.Path.Combine(ApplicationData.Current.LocalFolder.Path, $"{_session.Id}"),
+                    databaseDirectory: System.IO.Path.Combine(AppPaths.LocalPath, $"{_session.Id}"),
                     filesDirectory: string.Empty,
                     databaseEncryptionKey: null,
                     useFileDatabase: true,
@@ -573,7 +576,7 @@ namespace Telegram.Services
         {
             TdThroughput.Enabled = AppSettings.Diagnostics.MeasureDeserialization;
 
-            Client.Execute(new SetLogStream(new LogStreamFile(System.IO.Path.Combine(ApplicationData.Current.LocalFolder.Path, "tdlib_log.txt"), 100 * 1024 * 1024, false)));
+            Client.Execute(new SetLogStream(new LogStreamFile(System.IO.Path.Combine(AppPaths.LocalPath, "tdlib_log.txt"), 100 * 1024 * 1024, false)));
             Client.Execute(new SetLogVerbosityLevel(AppSettings.VerbosityLevel));
 
             var tags = Client.Execute(new GetLogTags()) as LogTags;
@@ -627,7 +630,7 @@ namespace Telegram.Services
         /// </remarks>
         private void FlushStickerCache()
         {
-            var path = System.IO.Path.Combine(ApplicationData.Current.LocalFolder.Path, $"{_session.Id}", "stickers");
+            var path = System.IO.Path.Combine(AppPaths.LocalPath, $"{_session.Id}", "stickers");
 
             try
             {
@@ -1048,7 +1051,7 @@ namespace Telegram.Services
 
         private void DeleteDatabase()
         {
-            var databasePath = System.IO.Path.Combine(ApplicationData.Current.LocalFolder.Path, $"{_session.Id}", "db.sqlite");
+            var databasePath = System.IO.Path.Combine(AppPaths.LocalPath, $"{_session.Id}", "db.sqlite");
             if (System.IO.File.Exists(databasePath))
             {
                 try
@@ -1202,7 +1205,10 @@ namespace Telegram.Services
                 return;
             }
 
-            TrackExplicitDownload(fileId);
+            if (limit == 0)
+            {
+                TrackExplicitDownload(fileId);
+            }
             Send(new DownloadFile(fileId, priority, offset, limit, synchronous));
         }
 
@@ -1213,7 +1219,10 @@ namespace Telegram.Services
                 return file;
             }
 
-            TrackExplicitDownload(file.Id);
+            if (limit == 0)
+            {
+                TrackExplicitDownload(file.Id);
+            }
 
             var response = await SendAsync(new DownloadFile(file.Id, priority, offset, limit, true));
             if (response is File updated)

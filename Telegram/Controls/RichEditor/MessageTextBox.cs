@@ -17,7 +17,6 @@ using Telegram.Td;
 using Telegram.Td.Api;
 using Telegram.Views.Popups;
 using Windows.ApplicationModel.DataTransfer;
-using Windows.System;
 using Windows.UI.Text.Core;
 using Windows.UI.Xaml;
 using Windows.UI.Xaml.Automation;
@@ -153,6 +152,15 @@ namespace Telegram.Controls.RichEditor
                 {
                     AutomationProperties.GetControlledPeers(Editor).Add(_controlledList);
                 }
+
+                // Not left to Loaded, which comes after the first render: a custom emoji in text
+                // set before then needs the service to draw.
+                if (_clientService == null && WindowContext.GetNavigationService(this)?.Session is ISession session)
+                {
+                    _clientService = session.Resolve<IClientService>();
+                    _settings ??= session.Settings;
+                }
+
                 Editor.Initialize(_clientService, _engine);
                 Hook(Editor);
                 UpdateSuggestions();
@@ -810,7 +818,9 @@ namespace Telegram.Controls.RichEditor
             }
 
             var status = _engine.GetStatus();
-            var canPaste = ClipboardEx.TryGetContent()?.Contains(StandardDataFormats.Text) ?? false;
+            var clipboard = ClipboardEx.TryGetContent();
+            var canPaste = clipboard != null && (clipboard.Contains(StandardDataFormats.Text)
+                || (PasteRequested != null && (clipboard.Contains(StandardDataFormats.Bitmap) || clipboard.Contains(StandardDataFormats.StorageItems))));
 
             flyout.CreateFlyoutItem(status.CanUndo, _engine.Undo, Strings.TextUndo, Icons.ArrowUndo, VirtualKey.Z);
             flyout.CreateFlyoutItem(status.CanRedo, _engine.Redo, Strings.Redo, Icons.ArrowRedo, VirtualKey.Y);

@@ -22,7 +22,6 @@ using Windows.Foundation;
 using Windows.System.Display;
 using Windows.UI;
 using Windows.UI.Composition;
-using Windows.UI.ViewManagement;
 using Windows.UI.Xaml;
 using Windows.UI.Xaml.Controls;
 using Windows.UI.Xaml.Controls.Primitives;
@@ -908,6 +907,16 @@ namespace Telegram.Views.Calls
             base.OnLoaded();
 
             _displayRequest.TryRequestActive();
+
+            // Changes only reach this window between Loaded and Unloaded, so whatever it missed
+            // before then is read here.
+            OnWindowVisibilityChanged(Window.IsVisible);
+        }
+
+        protected override void OnWindowVisibilityChanged(bool visible)
+        {
+            _localVideo.Sink.IsVisible = visible;
+            _remoteVideo.Sink.IsVisible = visible;
         }
 
         protected override void OnUnloaded()
@@ -1346,16 +1355,14 @@ namespace Telegram.Views.Calls
 
         private async void RestoreWindow()
         {
-            var applicationView = ApplicationView.GetForCurrentView();
-            if (applicationView.ViewMode != ApplicationViewMode.CompactOverlay)
+            if (!Window.IsCompactOverlay)
             {
                 return;
             }
 
-            var restored = await applicationView.TryEnterViewModeAsync(ApplicationViewMode.Default);
-            if (restored)
+            if (await Window.TryExitCompactOverlayAsync())
             {
-                applicationView.TryResizeView(new Size(720, 540));
+                Window.TryResizeView(new Size(720, 540));
             }
         }
     }

@@ -34,6 +34,9 @@ using Windows.UI.Xaml.Input;
 using Windows.UI.Xaml.Markup;
 using Windows.UI.Xaml.Media;
 using Windows.UI.Xaml.Media.Imaging;
+#if NET9_0_OR_GREATER
+using System.Diagnostics;
+#endif
 
 namespace Telegram.Controls
 {
@@ -670,6 +673,9 @@ namespace Telegram.Controls
 
         private PointerCursorType _textSelectionCursor = PointerCursorType.Arrow;
 
+        // Hidden is a cursor this block never sets, so whatever the next move wants differs from it.
+        public void InvalidatePointerCursor() => _textSelectionCursor = PointerCursorType.Hidden;
+
         // Whether the Hand above is a spoiler's, which also takes the text out of hit-testing.
         // Tracked apart from the cursor itself, as an inline button shows the Hand too.
         private bool _spoilerCursor;
@@ -705,7 +711,7 @@ namespace Telegram.Controls
                         _spoilerCursor = true;
                         _textSelectionCursor = PointerCursorType.Hand;
                         TextBlock.IsHitTestVisible = false;
-                        WindowContext.SetPointerCursor(PointerCursorType.Hand);
+                        this.SetPointerCursor(PointerCursorType.Hand);
                     }
 
                     e.Handled = true;
@@ -718,7 +724,7 @@ namespace Telegram.Controls
                 _spoilerCursor = false;
                 _textSelectionCursor = PointerCursorType.Arrow;
                 TextBlock.IsHitTestVisible = true;
-                WindowContext.SetPointerCursor(PointerCursorType.Arrow);
+                this.SetPointerCursor(PointerCursorType.Arrow);
             }
 
             // Extended: native selection is off, so RichTextBlock won't show the I-beam.
@@ -762,7 +768,7 @@ namespace Telegram.Controls
                     if (_textSelectionCursor != cursor)
                     {
                         _textSelectionCursor = cursor;
-                        WindowContext.SetPointerCursor(cursor);
+                        this.SetPointerCursor(cursor);
                     }
                 }
             }
@@ -801,7 +807,7 @@ namespace Telegram.Controls
                 _spoilerCursor = false;
                 _textSelectionCursor = PointerCursorType.Arrow;
                 TextBlock.IsHitTestVisible = true;
-                WindowContext.SetPointerCursor(PointerCursorType.Arrow);
+                this.SetPointerCursor(PointerCursorType.Arrow);
             }
 
             try
@@ -2486,7 +2492,7 @@ namespace Telegram.Controls
             // and a range off the end of what it shows can only be recognised against them: a
             // wrapped line ends at the word the control broke at, not at the width, and MaxLines
             // hides every line past its last one.
-            var wrap = TextWrapping != Windows.UI.Xaml.TextWrapping.NoWrap;
+            var wrap = TextWrapping != TextWrapping.NoWrap;
 
             if (_spanForInlines == null)
             {

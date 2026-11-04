@@ -9,7 +9,6 @@ using System;
 using System.ComponentModel;
 using System.Numerics;
 using System.Threading.Tasks;
-using Telegram.Collections;
 using Telegram.Common;
 using Telegram.Controls;
 using Telegram.Controls.Cells;
@@ -26,7 +25,6 @@ using Telegram.ViewModels.Wallet;
 using Telegram.Views.Grams;
 using Telegram.Views.Host;
 using Telegram.Views.Popups;
-using Telegram.Views.Stars.Popups;
 using Telegram.Views.Wallet.Popups;
 using Windows.ApplicationModel.DataTransfer;
 using Windows.Foundation;
@@ -616,7 +614,7 @@ namespace Telegram.Views.Wallet
             translation.InsertKeyFrame(0, 0);
             translation.InsertKeyFrame(1, HeaderTabs.ActualSize.Y + margin);
 
-            var batch = visual.Compositor.CreateScopedBatch(Windows.UI.Composition.CompositionBatchTypes.Animation);
+            var batch = visual.Compositor.CreateScopedBatch(CompositionBatchTypes.Animation);
             batch.Completed += (s, args) =>
             {
                 visual.Properties.InsertVector3("Translation", Vector3.Zero);

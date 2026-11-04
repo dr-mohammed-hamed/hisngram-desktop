@@ -27,6 +27,7 @@ using Telegram.Views.Wallet;
 using Windows.ApplicationModel.Activation;
 using Windows.Foundation;
 using Windows.Storage;
+using Windows.System;
 using Windows.UI.Core;
 using Windows.UI.Core.Preview;
 using Windows.UI.Xaml;
@@ -49,7 +50,7 @@ namespace Telegram.Navigation
     /// <summary>
     /// Raised by <see cref="WindowContext.Activated"/>. Deliberately not the UWP
     /// <c>Windows.UI.Core.WindowActivatedEventArgs</c>: that one carries a
-    /// <c>CoreWindowActivationState</c>, and an island host has no CoreWindow. Every consumer
+    /// <c>CoreWindowActivationState</c>, and WinUI has no CoreWindow. Every consumer
     /// only ever asked whether the state was Deactivated, so the args carry the answer.
     /// </summary>
     public class WindowActivatedEventArgs : EventArgs
@@ -60,6 +61,17 @@ namespace Telegram.Navigation
         {
             IsActive = isActive;
         }
+    }
+
+    /// <summary>
+    /// The app's own <c>CoreWindowActivationMode</c>, without None. Only the UWP host can report
+    /// the middle state; the other two go straight between the outer ones.
+    /// </summary>
+    public enum WindowActivationMode
+    {
+        Deactivated,
+        ActivatedNotForeground,
+        ActivatedInForeground
     }
 
     public class WindowSizeChangedEventArgs : EventArgs
@@ -85,7 +97,7 @@ namespace Telegram.Navigation
     /// <summary>
     /// Raised by <see cref="WindowContext.CloseRequested"/>. Wraps the UWP args rather than
     /// exposing them, so a handler only ever sees Handled and a deferral - the two things every
-    /// caller actually used, and the two an island host can supply by other means.
+    /// caller actually used, and the two WinUI can supply by other means.
     /// </summary>
     public class WindowCloseRequestedEventArgs : EventArgs
     {
@@ -147,6 +159,21 @@ namespace Telegram.Navigation
         internal Task WaitAsync()
         {
             return _deferral?.Task ?? Task.CompletedTask;
+        }
+    }
+
+    /// <summary>
+    /// A key that reached the window before any control saw it.
+    /// </summary>
+    public class AcceleratorKeyActivatedEventArgs : EventArgs
+    {
+        public VirtualKey Key { get; }
+
+        public bool Handled { get; set; }
+
+        public AcceleratorKeyActivatedEventArgs(VirtualKey key)
+        {
+            Key = key;
         }
     }
 
@@ -355,20 +382,25 @@ namespace Telegram.Navigation
                 CloseButton.Click -= OnCloseButtonClick;
             }
 
+            DetachCaptionRegions();
+
             ContentHost = GetTemplateChild(nameof(ContentHost)) as ContentPresenter;
             CaptionPanel = GetTemplateChild(nameof(CaptionPanel)) as StackPanel;
             MinimizeButton = GetTemplateChild(nameof(MinimizeButton)) as Button;
             MaximizeButton = GetTemplateChild(nameof(MaximizeButton)) as Button;
             CloseButton = GetTemplateChild(nameof(CloseButton)) as Button;
 
-            // Only Close is wired: on UWP it is the only one that can be drawn at all, and on
-            // Win32 none of the three ever sees a click - the drag bar of gate 1.7 covers the
-            // strip and turns the hit test into a WM_SYSCOMMAND, which is what earns the snap
-            // layouts flyout. The buttons are what the user sees; the drag bar is what answers.
+            // Only Close is wired, and only UWP clicks it: there it is the only one that can be
+            // drawn at all, and on Win32 and WinUI none of the three ever sees a pointer - the drag
+            // bar of gate 1.7, or the regions reported to the framework, answer the hit test and
+            // turn it into a WM_SYSCOMMAND, which is what earns the snap layouts flyout. The
+            // buttons are what the user sees; the host is what answers.
             if (CloseButton != null)
             {
                 CloseButton.Click += OnCloseButtonClick;
             }
+
+            AttachCaptionRegions();
 
             if (CaptionPanel != null)
             {
@@ -457,7 +489,18 @@ namespace Telegram.Navigation
                     ? Visibility.Visible
                     : Visibility.Collapsed;
             }
+
+            UpdateCaptionRegions();
         }
+
+        /// <summary>
+        /// Where the host has to be told where the buttons are, because it answers the hit test
+        /// for them rather than the buttons themselves. Called whenever their bounds may have
+        /// moved; the template's parts are attached and detached around a template change.
+        /// </summary>
+        partial void UpdateCaptionRegions();
+        partial void AttachCaptionRegions();
+        partial void DetachCaptionRegions();
 
         /// <summary>
         /// Through the window's close request rather than straight to WindowContext.Close: a
@@ -489,11 +532,6 @@ namespace Telegram.Navigation
 
             _context.RaisePopupActivated(true);
 
-            if (OverlayWindow.PopupOpened(XamlRoot))
-            {
-                return;
-            }
-
             if (Content is IPopupHost content)
             {
                 content.PopupOpened();
@@ -513,11 +551,6 @@ namespace Telegram.Navigation
             }
 
             _context.RaisePopupActivated(false);
-
-            if (OverlayWindow.PopupClosed(XamlRoot))
-            {
-                return;
-            }
 
             if (Content is IPopupHost content)
             {
@@ -554,6 +587,7 @@ namespace Telegram.Navigation
 
         #region Pointer cursor
 
+#if !WINUI3
         // One CoreCursor per type, shared. Every call site used to allocate a fresh one, and
         // FormattedTextBlock does this at pointer sample rate; CoreCursor is immutable and its
         // id argument only means anything for CoreCursorType.Custom, so sharing is safe.
@@ -561,12 +595,6 @@ namespace Telegram.Navigation
         private static readonly CoreCursor[] _cursors = new CoreCursor[(int)PointerCursorType.Hidden];
 
         /// <summary>
-        /// Shared, and it took a fork and back to establish that it could be. A Win32 host cannot
-        /// do this with SetCursor: the island is the window under the pointer and answers
-        /// WM_SETCURSOR itself, so a cursor set on the top-level window never survives a mouse
-        /// move. What it can do is exactly what UWP does - a thread hosting islands still gets a
-        /// CoreWindow, and that stub is what XAML's input site reads.
-        ///
         /// GetForCurrentThread rather than Window.Current.CoreWindow, which is the same object on
         /// UWP and one fewer Window.Current.
         /// </summary>
@@ -594,6 +622,7 @@ namespace Telegram.Navigation
                 _ => CoreCursorType.Arrow
             }, 0);
         }
+#endif
 
         #endregion
 
@@ -692,14 +721,14 @@ namespace Telegram.Navigation
 
         #endregion
 
-#if NET9_0_OR_GREATER
+#if NET9_0_OR_GREATER || true
         // A stuck finalizer must not keep a closed window alive, so the drain is bounded.
         private static readonly TimeSpan ShutdownDrainTimeout = TimeSpan.FromSeconds(10);
 
         private Task _drain;
         private Deferral _deferral;
 
-        private void OnShutdownStarting(DispatcherQueue sender, Windows.System.DispatcherQueueShutdownStartingEventArgs args)
+        private void OnShutdownStarting(DispatcherQueue sender, DispatcherQueueShutdownStartingEventArgs args)
         {
             sender.ShutdownStarting -= OnShutdownStarting;
 
@@ -719,7 +748,7 @@ namespace Telegram.Navigation
             // keeps the thread pumping long enough for that to be dispatched. If the queue will
             // not take the work, release now anyway: a live handle past teardown is the crash
             // this exists to prevent, and _released covers the handlers that follow.
-            if (!sender.TryEnqueue(Windows.System.DispatcherQueuePriority.Low, OnShutdownDrain))
+            if (!sender.TryEnqueue(DispatcherQueuePriority.Low, OnShutdownDrain))
             {
                 Logger.Info("queue refused, releasing inline");
                 OnShutdownDrain();
@@ -738,8 +767,10 @@ namespace Telegram.Navigation
 
         private void ReleaseNative()
         {
+#if NET9_0_OR_GREATER
             FormattedTextBlock.ReleaseNative(_xamlRoot);
             FormattedTextBlockRecyclePool.Release(_xamlRoot);
+#endif
 
             AnimatedImageLoader.Release(_xamlRoot);
 
@@ -788,7 +819,7 @@ namespace Telegram.Navigation
         /// <summary>
         /// Characters typed into this window that nothing in the tree consumed. Raised from the
         /// window's root element, so it replaces <c>CoreWindow.CharacterReceived</c> without
-        /// needing a CoreWindow - which a XAML island does not have.
+        /// needing a CoreWindow - which WinUI does not have.
         /// </summary>
         public event TypedEventHandler<WindowContext, CharacterReceivedRoutedEventArgs> CharacterReceived;
 
@@ -826,9 +857,10 @@ namespace Telegram.Navigation
         }
 
         /// <summary>
-        /// What the host has to do about it: take the shell's own caption away on UWP, drop the
-        /// resize border on Win32. Only called when a window asks for something other than the
-        /// default, so an ordinary window touches neither.
+        /// What the host has to do about it: take the shell's own caption away on UWP, the
+        /// framework's caption and the resize border on WinUI, the resize border on Win32. Only
+        /// called when a window asks for something other than the default, so an ordinary window
+        /// touches none of them.
         /// </summary>
         partial void SetHostCaptionButtons(CaptionButtons buttons);
 
@@ -879,9 +911,8 @@ namespace Telegram.Navigation
         partial void SetScreenCaptureEnabled(bool enabled);
 
         /// <summary>
-        /// The window's own backdrop. WinUI 2's BackdropMaterial on UWP; the Win32 host asks DWM
-        /// for it against the HWND instead - see gate 1.10 - so the two are alternatives rather
-        /// than layers.
+        /// The window's own backdrop. WinUI 2's BackdropMaterial on UWP; the window's
+        /// SystemBackdrop on WinUI.
         /// </summary>
         partial void SetBackdropMaterial(WindowPresenter content);
 
@@ -920,11 +951,12 @@ namespace Telegram.Navigation
 
                 SetHostContent(_content);
 
-                // XamlRoot becomes available instantly as the content is set to the Window
-                lock (_allLock)
+                // XamlRoot becomes available instantly as the content is set to the Window - on
+                // UWP. WinUI 3 creates the content island later, so XamlRoot is still null here
+                // and the registration waits for Loaded, which is hooked above either way.
+                if (_content.XamlRoot != null)
                 {
-                    _xamlRoot = _content.XamlRoot;
-                    _mapping.AddOrUpdate(_content.XamlRoot, this);
+                    RegisterXamlRoot();
                 }
             }
 
@@ -935,11 +967,31 @@ namespace Telegram.Navigation
             }
         }
 
+        /// <summary>
+        /// The XamlRoot and everything keyed on it. Called from SetContent where the root is
+        /// already there, and from OnLoaded where it arrives later.
+        /// </summary>
+        private void RegisterXamlRoot()
+        {
+            lock (_allLock)
+            {
+                _xamlRoot = _content.XamlRoot;
+                _mapping.AddOrUpdate(_xamlRoot, this);
+            }
+        }
+
         private void OnLoaded(object sender, RoutedEventArgs e)
         {
             if (sender is Control control)
             {
                 control.Loaded -= OnLoaded;
+            }
+
+            // Where it lands on WinUI 3: the content island exists by the time the presenter is
+            // loaded, so this is the first moment there is a XamlRoot to register.
+            if (_xamlRoot == null && _content?.XamlRoot != null)
+            {
+                RegisterXamlRoot();
             }
 
             ViewService.OnWindowLoaded();
@@ -975,6 +1027,14 @@ namespace Telegram.Navigation
                 }
 
                 All.Remove(this);
+
+                // Main is a window that can now be gone: a host where closing to the notification
+                // area icon really closes it has to be able to make another one, and
+                // ResolveWindowContext keys that off Main being null.
+                if (Main == this)
+                {
+                    Main = null;
+                }
             }
 
             // A window closed while it was up never sees a deactivation, so the count is taken
@@ -1029,16 +1089,37 @@ namespace Telegram.Navigation
 
         public event EventHandler<WindowActivatedEventArgs> Activated;
 
+        // Written by RaiseActivated and nothing else, so neither property below can disagree with
+        // the event that announced the change. UWP seeds it from its constructor too.
+        private WindowActivationMode _activationMode;
+
         /// <summary>
-        /// Both hosts funnel through here, so the time the app spends in front of someone is
+        /// The window is activated, foreground or not. Every caller of the old
+        /// <c>ActivationMode</c> but one was asking this.
+        /// </summary>
+        public bool IsActive => _activationMode != WindowActivationMode.Deactivated;
+
+        /// <summary>
+        /// Distinct from <see cref="IsActive"/> only on UWP, where a window can be activated without
+        /// being in the foreground; that middle state is deliberately neither - see
+        /// ChatView.Window_Activated, the only caller that needs the difference.
+        /// </summary>
+        public bool IsForeground => _activationMode == WindowActivationMode.ActivatedInForeground;
+
+        /// <summary>
+        /// Every host funnels through here, so the time the app spends in front of someone is
         /// counted in one place. Idempotent on purpose: a host that raises the state it is already
         /// in must not unbalance the count.
         ///
         /// The static Active goes with it: it is what NotificationsService asks which window to
         /// show a toast over.
         /// </summary>
-        private void RaiseActivated(bool active)
+        private void RaiseActivated(WindowActivationMode mode)
         {
+            _activationMode = mode;
+
+            var active = mode != WindowActivationMode.Deactivated;
+
             if (_content != null)
             {
                 _content.IsActive = active;
@@ -1091,8 +1172,8 @@ namespace Telegram.Navigation
         private EventHandler<WindowCloseRequestedEventArgs> _closeRequested;
 
         /// <summary>
-        /// Where a close request arrives, whoever asked: the system on UWP, an island's
-        /// WM_CLOSE, the app's own caption button.
+        /// Where a close request arrives, whoever asked: the system, the app's own caption
+        /// button.
         ///
         /// The system half is attached only while someone is listening. Registering with
         /// SystemNavigationManagerPreview is what makes the shell ask this view before closing it,
@@ -1120,9 +1201,7 @@ namespace Telegram.Navigation
             }
         }
 
-        // Implemented by whichever host has a system-level request to forward. The island host
-        // raises CloseRequested itself, so it leaves these unimplemented and the compiler drops
-        // the calls.
+        // Implemented by whichever host has a system-level request to forward.
         partial void AttachCloseRequested();
 
         partial void DetachCloseRequested();
@@ -1133,7 +1212,7 @@ namespace Telegram.Navigation
         }
 
         /// <summary>
-        /// The app asking to close this window - the caption button, an island's WM_CLOSE - routed
+        /// The app asking to close this window - the caption button - routed
         /// into the same event the system's own request raises, so a handler has one place to
         /// intercept a close whatever asked for it. Returns false when a handler refused.
         ///
@@ -1152,9 +1231,52 @@ namespace Telegram.Navigation
 
         public event EventHandler Closed;
 
+        /// <summary>
+        /// Before Detach, while the tree is still loaded: roots hear this through a subscription
+        /// their Unloaded removes.
+        /// </summary>
         private void RaiseClosed()
         {
+            // We forcefully close any ContentDialog still open.
+            if (_xamlRoot != null)
+            {
+                foreach (var popup in VisualTreeHelper.GetOpenPopupsForXamlRoot(_xamlRoot))
+                {
+                    if (popup.Child is ContentDialog dialog)
+                    {
+                        dialog.Hide();
+                    }
+                }
+            }
+
             Closed?.Invoke(this, EventArgs.Empty);
+        }
+
+        /// <summary>
+        /// The system's caption buttons moved, appeared or went away over a window that draws its
+        /// own title bar: <see cref="SystemOverlayLeftInset"/> and its right twin are what changed.
+        /// </summary>
+        public event EventHandler<object> TitleBarChanged;
+
+        /// <summary>
+        /// A key, ahead of the focused control. UWP has CoreDispatcher.AcceleratorKeyActivated for
+        /// this and no other host does, so the input listeners raise it instead - which is also
+        /// what keeps a page from having to know which host it is running on.
+        /// </summary>
+        public event EventHandler<AcceleratorKeyActivatedEventArgs> AcceleratorKeyActivated;
+
+        internal bool RaiseAcceleratorKeyActivated(VirtualKey key)
+        {
+            var handler = AcceleratorKeyActivated;
+            if (handler == null)
+            {
+                return false;
+            }
+
+            var args = new AcceleratorKeyActivatedEventArgs(key);
+            handler(this, args);
+
+            return args.Handled;
         }
 
         public IDispatcherContext Dispatcher { get; }
@@ -1226,6 +1348,27 @@ namespace Telegram.Navigation
                     service.Resume();
                 }
             }
+        }
+
+        /// <summary>
+        /// Brings the main window to the foreground, opening it again first where it was closed to
+        /// the notification area icon - which on the desktop hosts destroys it, leaving Main null.
+        /// </summary>
+        /// <returns>The main window, or null if it could not be opened.</returns>
+        public static async Task<WindowContext> SwitchToMainAsync()
+        {
+            if (Main == null)
+            {
+                BootStrapper.Current.ActivateFromNotifyIcon();
+            }
+
+            var window = Main;
+            if (window != null)
+            {
+                await window.SwitchToAsync();
+            }
+
+            return window;
         }
 
         public static INavigationService GetNavigationService(UIElement element)
@@ -1399,7 +1542,7 @@ namespace Telegram.Navigation
             if (args is ShareTargetActivatedEventArgs share)
             {
             }
-            else if (args is ProtocolActivatedEventArgs protocol)
+            else if (args is IProtocolActivatedEventArgs protocol)
             {
                 if (service?.Frame?.Content is MainPage page)
                 {
@@ -1437,7 +1580,7 @@ namespace Telegram.Navigation
             {
                 Activate(commandLine.Operation.Arguments, service);
             }
-            else if (args is ToastNotificationActivatedEventArgs toastNotificationActivated)
+            else if (args is IToastNotificationActivatedEventArgs toastNotificationActivated)
             {
                 Activate(toastNotificationActivated.Argument, service);
             }
@@ -1463,27 +1606,34 @@ namespace Telegram.Navigation
         #endregion
         #region Static code
 
-        public static void ForEach(Action<WindowContext> action)
+        // The actions walk a copy. Dispatching to a window from its own thread runs the action
+        // inline, and on a host where every window shares one thread that is every window: an
+        // action that closes its window then removes it from All while All is being walked.
+        private static WindowContext[] Snapshot()
         {
             lock (_allLock)
             {
-                foreach (var window in All)
-                {
-                    window.Dispatcher.Dispatch(() => action(window));
-                }
+                return All.ToArray();
+            }
+        }
+
+        public static void ForEach(Action<WindowContext> action)
+        {
+            foreach (var window in Snapshot())
+            {
+                window.Dispatcher.Dispatch(() => action(window));
             }
         }
 
         public static Task ForEachAsync(Func<WindowContext, Task> action)
         {
-            var tasks = new List<Task>();
+            var windows = Snapshot();
+            var tasks = new Task[windows.Length];
 
-            lock (_allLock)
+            for (int i = 0; i < windows.Length; i++)
             {
-                foreach (var window in All)
-                {
-                    tasks.Add(window.Dispatcher.DispatchAsync(() => action(window)));
-                }
+                var window = windows[i];
+                tasks[i] = window.Dispatcher.DispatchAsync(() => action(window));
             }
 
             return Task.WhenAll(tasks);
@@ -1491,14 +1641,13 @@ namespace Telegram.Navigation
 
         public static Task ForEachAsync(Action<WindowContext> action)
         {
-            var tasks = new List<Task>();
+            var windows = Snapshot();
+            var tasks = new Task[windows.Length];
 
-            lock (_allLock)
+            for (int i = 0; i < windows.Length; i++)
             {
-                foreach (var window in All)
-                {
-                    tasks.Add(window.Dispatcher.DispatchAsync(() => action(window)));
-                }
+                var window = windows[i];
+                tasks[i] = window.Dispatcher.DispatchAsync(() => action(window));
             }
 
             return Task.WhenAll(tasks);
@@ -1528,7 +1677,7 @@ namespace Telegram.Navigation
         }
 
         /// <summary>
-        /// The window handle behind a XamlRoot - a CoreWindow's on UWP, the island's HWND on Win32.
+        /// The window handle behind a XamlRoot - a CoreWindow's on UWP, the window's HWND on WinUI.
         /// <c>IntPtr.Zero</c> if the root belongs to no window this app knows about.
         /// </summary>
         public static IntPtr GetWindowHandle(XamlRoot xamlRoot)

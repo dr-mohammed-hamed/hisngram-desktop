@@ -17,6 +17,7 @@ using Telegram.Navigation;
 using Telegram.Navigation.Services;
 using Telegram.Services;
 using Telegram.Services.Settings;
+using Telegram.Services.Updates;
 using Telegram.Td.Api;
 using Telegram.Views.Popups;
 using Telegram.Views.Settings;
@@ -39,7 +40,11 @@ namespace Telegram.ViewModels.Settings
                 .Select(x => new SettingsOptionFontFamily(x, x, x));
 
             FontFamilyOptions = new List<SettingsOptionFontFamily>(fonts);
+#if WINUI3
+            FontFamilyOptions.Insert(0, new SettingsOptionFontFamily(string.Empty, Strings.Default, Microsoft.UI.Xaml.Media.FontFamily.XamlAutoFontFamily.Source));
+#else
             FontFamilyOptions.Insert(0, new SettingsOptionFontFamily(string.Empty, Strings.Default, Windows.UI.Xaml.Media.FontFamily.XamlAutoFontFamily.Source));
+#endif
 
             ChatThemes = new RangeObservableCollection<ChatThemeViewModel>();
 
@@ -459,6 +464,21 @@ namespace Telegram.ViewModels.Settings
         }
 
 
+
+        public bool UseNavigationBar
+        {
+            get => !AppSettings.Appearance.DisableNavigationBar;
+            set
+            {
+                if (AppSettings.Appearance.DisableNavigationBar == value)
+                {
+                    AppSettings.Appearance.DisableNavigationBar = !value;
+                    RaisePropertyChanged();
+
+                    Aggregator.Publish(new UpdateNavigationBar());
+                }
+            }
+        }
 
         public bool FullScreenGallery
         {

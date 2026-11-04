@@ -8,9 +8,8 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
-using System.Numerics;
+using Telegram.Common;
 using Telegram.Native;
-using Telegram.Navigation;
 using Telegram.Services;
 using Windows.Foundation;
 using Windows.UI.Composition;
@@ -49,7 +48,7 @@ namespace Telegram.Controls.RichEditor
         private Rectangle SpoilerSwatch;
         private Rectangle MarkedSwatch;
 
-        private readonly List<Path> _decorationShapes = new();
+        private readonly List<XamlPath> _decorationShapes = new();
         private readonly List<(int Start, int End)> _markRanges = new();
         private Border NodeOutline;
         private Rectangle Caret;
@@ -825,11 +824,20 @@ namespace Telegram.Controls.RichEditor
             if (!_widenPending)
             {
                 _widenPending = true;
+#if WINUI3
+                DispatcherQueue.TryEnqueue(DispatcherQueuePriority.Low, OnWidenWindow);
+#else
                 _ = Dispatcher.RunIdleAsync(OnWidenWindow);
+#endif
             }
         }
 
+#if WINUI3
+        // A DispatcherQueue has no idle priority; Low is the nearest.
+        private void OnWidenWindow()
+#else
         private void OnWidenWindow(IdleDispatchedHandlerArgs e)
+#endif
         {
             _widenPending = false;
 
@@ -1076,10 +1084,12 @@ namespace Telegram.Controls.RichEditor
             IsRealizing = realizing;
         }
 
-        // Presenters scrolled out of the window, template, text blocks and surfaces kept, for the
-        // ones scrolling in: building them anew is most of what a window move costs. Every kind
-        // but media, whose players and uploads are their own, and atoms, which are cheap. Taken
-        // down empty: what was nested in one is pooled on its own.
+        // Presenters scrolled out of the window, template and text blocks kept, for the ones
+        // scrolling in: building them anew is most of what a window move costs. Their text is
+        // laid out and drawn again, as each leaf's surface is a region of the device's atlas,
+        // and a pooled one keeps the page it is in allocated however little else is left in it.
+        // Every kind but media, whose players and uploads are their own, and atoms, which are
+        // cheap. Taken down empty: what was nested in one is pooled on its own.
         // By kind and look: a kind is a visual state, and a presenter brought back into the tree
         // for another kind was seen drawing its text in the old one before it took the new.
         private readonly Dictionary<int, Stack<FrameworkElement>> _pool = new();
@@ -1107,6 +1117,18 @@ namespace Telegram.Controls.RichEditor
 
         private void Release(int key, FrameworkElement presenter)
         {
+            // Also when the pool is full: a dropped presenter's surface would otherwise wait for
+            // the collector.
+            switch (presenter)
+            {
+                case RichBlockPresenter block:
+                    block.Clear();
+                    break;
+                case RichTableCellPresenter cell:
+                    cell.Clear();
+                    break;
+            }
+
             if (_pooled >= MaxPooled)
             {
                 return;
@@ -1946,14 +1968,14 @@ namespace Telegram.Controls.RichEditor
                     lines[i] = transform.TransformBounds(lines[i]);
                 }
 
-                Path shape;
+                XamlPath shape;
                 if (used < _decorationShapes.Count)
                 {
                     shape = _decorationShapes[used];
                 }
                 else
                 {
-                    shape = new Path();
+                    shape = new XamlPath();
 
                     _decorationShapes.Add(shape);
                     Decorations.Children.Add(shape);
@@ -2464,12 +2486,12 @@ namespace Telegram.Controls.RichEditor
             {
                 _invalidOverlay = false;
                 _staleOverlay = false;
-                _ = Dispatcher.RunAsync(CoreDispatcherPriority.Low, UpdateSelection);
+                this.PostOnUIThread(UpdateSelection, low: true);
             }
             else if (_staleOverlay)
             {
                 _staleOverlay = false;
-                _ = Dispatcher.RunAsync(CoreDispatcherPriority.Low, RedrawOverlay);
+                this.PostOnUIThread(RedrawOverlay, low: true);
             }
 
             return size;

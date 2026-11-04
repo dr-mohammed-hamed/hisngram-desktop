@@ -6,7 +6,8 @@
 //
 
 using System;
-using Telegram.Common;
+using System.Collections.Generic;
+using System.Text.Json;
 using Telegram.Controls;
 using Telegram.Entities;
 using Telegram.Navigation;
@@ -40,6 +41,10 @@ namespace Telegram.Views.Stories.Popups
         private PostStoryPopup _postOptions;
 
         private bool _accepting;
+        private bool _confirming;
+
+        // What GetStateKey said once the media was in.
+        private string _initialState;
 
         public EditStoryPopup(INavigationService navigationService, IClientService clientService, StorageMedia media)
             : base(navigationService.XamlRoot)
@@ -52,9 +57,12 @@ namespace Telegram.Views.Stories.Popups
 
             Surface.Initialize(clientService, media);
             Surface.InitializeFrame(FrameSize);
-            Surface.Cropper.Changed += Cropper_Changed;
+            Surface.HistoryChanged += Surface_HistoryChanged;
 
             CropToolbar.Attach(Surface.Cropper);
+
+            // A story opens on the drawing, its main screen.
+            PaintTabs.Attach(Surface, clientService, false);
 
             Loaded += OnLoaded;
             Unloaded += OnUnloaded;
@@ -62,11 +70,11 @@ namespace Telegram.Views.Stories.Popups
             if (Surface.IsVideo)
             {
                 FindName(nameof(TrimToolbar));
-                TrimToolbar.Visibility = Visibility.Visible;
 
                 Surface.InitializePlayer(false);
 
                 TrimToolbar.Initialize(XamlRoot, Surface.Player, media, MaximumLength, false);
+                TrimToolbar.EnableCover(Surface);
 
                 if (media is StorageVideo video)
                 {
@@ -88,25 +96,34 @@ namespace Telegram.Views.Stories.Popups
 
         private async void OnLoaded(object sender, RoutedEventArgs e)
         {
-            await Surface.Cropper.SetSourceAsync(_media.File, proportions: BitmapProportions.NineOverSixteen);
+            // The decode first, as it runs off the UI thread, then the tools while it does: before
+            // the media is in, so the editor never shows the crop tools first.
+            var loading = Surface.Cropper.SetSourceAsync(_media.File, proportions: BitmapProportions.NineOverSixteen);
+
+            ShowDrawTools();
+
+            await loading;
+
+            Surface.StartHistory();
+            _initialState = GetStateKey();
         }
 
         // The toolbars let go of the player before the surface closes it.
         private void OnUnloaded(object sender, RoutedEventArgs e)
         {
-            PaintTabs?.Deactivate();
+            PaintTabs.Deactivate();
             PaintToolbar?.Detach();
             TrimToolbar?.Close();
 
             CropToolbar.Detach();
 
-            Surface.Cropper.Changed -= Cropper_Changed;
+            Surface.HistoryChanged -= Surface_HistoryChanged;
             Surface.Close();
         }
 
         private void OnPreviewKeyDown(object sender, KeyRoutedEventArgs args)
         {
-            if (TrimToolbar?.Visibility == Visibility.Visible && args.Key == VirtualKey.Space)
+            if (TrimToolbar != null && args.Key == VirtualKey.Space && !Surface.Entities.IsEditorFocused)
             {
                 Surface.Player?.Toggle();
                 args.Handled = true;
@@ -121,35 +138,51 @@ namespace Telegram.Views.Stories.Popups
                 return;
             }
 
+            var handled = true;
+
             if (args.Key == VirtualKey.Enter && args.Modifiers == VirtualKeyModifiers.None)
             {
                 Accept_Click(null, null);
-                args.Handled = true;
             }
-            // Draw mode, which the tabs mark: the toolbar itself hides while a sticker is selected.
-            else if (PaintTabs?.Visibility == Visibility.Visible)
+            else if (args.Key == VirtualKey.Z && args.Modifiers == VirtualKeyModifiers.Control)
             {
-                args.Handled = PaintToolbar.ProcessKeyboardAccelerator(args.Key, args.Modifiers);
+                Surface.Undo();
             }
-            else if (TrimToolbar?.Visibility == Visibility.Visible && TrimToolbar.ProcessKeyboardAccelerator(args.Key, args.Modifiers))
+            else if ((args.Key == VirtualKey.Y && args.Modifiers == VirtualKeyModifiers.Control)
+                || (args.Key == VirtualKey.Z && args.Modifiers == (VirtualKeyModifiers.Control | VirtualKeyModifiers.Shift)))
             {
-                args.Handled = true;
+                Surface.Redo();
             }
             else if (args.Key == VirtualKey.R && args.Modifiers == VirtualKeyModifiers.Control)
             {
-                Rotate_Click(null, null);
-                args.Handled = true;
+                PaintTabs.OpenCropping();
+                Surface.Cropper.RotateCounterclockwise();
             }
-            else if (args.Key == VirtualKey.D && args.Modifiers == VirtualKeyModifiers.Control)
+            else if (args.Key == VirtualKey.D && args.Modifiers == VirtualKeyModifiers.Control && PaintTabs.IsCropping)
             {
-                Draw_Click(null, null);
+                PaintTabs.OpenDrawing();
+            }
+            else
+            {
+                // The drawing's keys while a drawing tab is open, then the video's.
+                handled = (!PaintTabs.IsCropping && PaintToolbar?.ProcessKeyboardAccelerator(args.Key, args.Modifiers) == true)
+                    || TrimToolbar?.ProcessKeyboardAccelerator(args.Key, args.Modifiers) == true;
+            }
+
+            if (handled)
+            {
                 args.Handled = true;
             }
         }
 
         protected override void OnBackRequestedOverride(object sender, BackRequestedRoutedEventArgs e)
         {
-            if (!Surface.HandleBack())
+            if (Surface.HandleBack())
+            {
+                // Spent on what was in hand: the next back is free to leave.
+                Cancel();
+            }
+            else
             {
                 Cancel_Click(null, null);
             }
@@ -159,142 +192,169 @@ namespace Telegram.Views.Stories.Popups
 
         private async void Accept_Click(object sender, RoutedEventArgs e)
         {
-            if (Surface.Cropper.IsCropEnabled)
+            // Waiting for the files below leaves room for a second press.
+            if (_accepting)
             {
-                // Waiting for the files below leaves room for a second press.
-                if (_accepting)
+                return;
+            }
+
+            _accepting = true;
+
+            PaintToolbar.Save();
+
+            var entities = Surface.Entities.Items;
+
+            if (_clientService != null)
+            {
+                await PaintEntityRenderer.LoadFilesAsync(_clientService, entities);
+            }
+
+            _media.EditState = CreateEditState(entities);
+
+            if (_media is StorageVideo video && TrimToolbar?.CanMute == true)
+            {
+                video.IsMuted = TrimToolbar.IsMuted;
+            }
+
+            // Over the editor rather than after it, so that backing out of it is going back to
+            // editing.
+            _postOptions ??= new PostStoryPopup(_clientService, _navigationService);
+
+            // Paused under the sheet, and resumed only on going back to editing.
+            var playing = Surface.Player?.IsPlaying == true;
+            if (playing)
+            {
+                Surface.Player.Pause(true);
+            }
+
+            var confirm = await _navigationService.ShowPopupAsync(_postOptions, requestedTheme: ElementTheme.Dark);
+            _accepting = false;
+
+            if (confirm == ContentDialogResult.Primary)
+            {
+                Hide(ContentDialogResult.Primary);
+            }
+            else if (playing)
+            {
+                Surface.Player?.Pause(false);
+            }
+        }
+
+        // Closing asks first only when it would drop something: the edit, as Done would write it,
+        // differs from what it was once the media was in.
+        private async void Cancel_Click(object sender, RoutedEventArgs e)
+        {
+            if (_confirming)
+            {
+                return;
+            }
+
+            if (_initialState != null && GetStateKey() != _initialState)
+            {
+                _confirming = true;
+
+                var confirm = await MessagePopup.ShowNestedAsync(XamlRoot, Strings.PhotoEditorDiscardAlert, Strings.DiscardChanges, Strings.Discard, Strings.Cancel, destructive: true, requestedTheme: ElementTheme.Dark);
+
+                _confirming = false;
+
+                if (confirm != ContentDialogResult.Primary)
                 {
                     return;
                 }
-
-                _accepting = true;
-
-                var entities = Surface.Entities.Items;
-
-                if (_clientService != null)
-                {
-                    await PaintEntityRenderer.LoadFilesAsync(_clientService, entities);
-                }
-
-                TimeSpan trimStartTime = default;
-                TimeSpan trimStopTime = default;
-
-                if (TrimToolbar != null)
-                {
-                    trimStartTime = TrimToolbar.TrimStartTime;
-                    trimStopTime = TrimToolbar.TrimStopTime;
-                }
-
-                _media.EditState = new ImageGeneration
-                {
-                    Rectangle = Surface.Cropper.CropRectangle,
-                    Proportions = Surface.Cropper.Proportions,
-                    Strokes = Surface.Canvas.Strokes,
-                    Entities = entities,
-                    Flip = Surface.Cropper.Flip,
-                    Rotation = Surface.Cropper.Orientation,
-                    Angle = Surface.Cropper.Angle,
-                    TrimStartTime = trimStartTime,
-                    TrimStopTime = trimStopTime,
-                    FrameSize = FrameSize,
-                    FrameTopColor = Surface.FrameTopColor,
-                    FrameBottomColor = Surface.FrameBottomColor
-                };
-
-                if (_media is StorageVideo video && TrimToolbar?.CanMute == true)
-                {
-                    video.IsMuted = TrimToolbar.IsMuted;
-                }
-
-                // Over the editor rather than after it, so that backing out of it is going back to
-                // editing.
-                _postOptions ??= new PostStoryPopup(_clientService, _navigationService);
-
-                // Paused under the sheet, and resumed only on going back to editing.
-                var playing = Surface.Player?.IsPlaying == true;
-                if (playing)
-                {
-                    Surface.Player.Pause(true);
-                }
-
-                var confirm = await _navigationService.ShowPopupAsync(_postOptions, requestedTheme: ElementTheme.Dark);
-                _accepting = false;
-
-                if (confirm == ContentDialogResult.Primary)
-                {
-                    Hide(ContentDialogResult.Primary);
-                }
-                else if (playing)
-                {
-                    Surface.Player?.Pause(false);
-                }
             }
-            else
+
+            Hide(ContentDialogResult.Secondary);
+        }
+
+        // The edit as Next writes it, from what the layers last saved.
+        private ImageGeneration CreateEditState(IReadOnlyList<PaintEntity> entities)
+        {
+            TimeSpan trimStartTime = default;
+            TimeSpan trimStopTime = default;
+            TimeSpan coverTime = default;
+
+            if (TrimToolbar != null)
             {
-                PaintToolbar.Commit();
-                ShowCropTools();
+                trimStartTime = TrimToolbar.TrimStartTime;
+                trimStopTime = TrimToolbar.TrimStopTime;
+                coverTime = TrimToolbar.CoverTime;
             }
-        }
 
-        private void Cancel_Click(object sender, RoutedEventArgs e)
-        {
-            if (Surface.Cropper.IsCropEnabled)
+            return new ImageGeneration
             {
-                Hide(ContentDialogResult.Secondary);
-            }
-            else
-            {
-                PaintToolbar.Revert();
-                ShowCropTools();
-
-                Cancel();
-            }
+                Rectangle = Surface.Cropper.CropRectangle,
+                Proportions = Surface.Cropper.Proportions,
+                Strokes = Surface.Canvas.Strokes,
+                Entities = entities,
+                Flip = Surface.Cropper.Flip,
+                Rotation = Surface.Cropper.Orientation,
+                Angle = Surface.Cropper.Angle,
+                TrimStartTime = trimStartTime,
+                TrimStopTime = trimStopTime,
+                CoverTime = coverTime,
+                FrameSize = FrameSize,
+                FrameTopColor = Surface.FrameTopColor,
+                FrameBottomColor = Surface.FrameBottomColor
+            };
         }
 
-        private void ShowCropTools()
+        // Everything Next would keep, the mute outside the edit included. Moving or restyling an
+        // object is not in the undo history, so the history cannot tell this.
+        private string GetStateKey()
         {
-            Surface.Cropper.IsCropEnabled = true;
+            PaintToolbar?.Save();
 
-            CropToolbar.Visibility = Visibility.Visible;
-            BasicToolbar.Visibility = Visibility.Visible;
-            TrimToolbar?.Visibility = Visibility.Visible;
-            PaintTabs.Visibility = Visibility.Collapsed;
+            var state = JsonSerializer.Serialize(CreateEditState(Surface.Entities.Items), GenerationJsonContext.Default.ImageGeneration);
+            return TrimToolbar != null
+                ? $"{state}|{TrimToolbar.IsMuted}"
+                : state;
         }
 
-        private void Rotate_Click(object sender, RoutedEventArgs e)
+        private void Undo_Click(object sender, RoutedEventArgs e)
         {
-            Surface.Cropper.RotateCounterclockwise();
+            Surface.Undo();
         }
 
-        private void Flip_Click(object sender, RoutedEventArgs e)
+        private void Redo_Click(object sender, RoutedEventArgs e)
         {
-            Surface.Cropper.Mirror();
+            Surface.Redo();
         }
 
-        private void Cropper_Changed(object sender, EventArgs e)
+        private void Surface_HistoryChanged(object sender, EventArgs e)
         {
-            Rotate.IsChecked = Surface.Cropper.Orientation != ImageRotation.None;
-            Flip.IsChecked = Surface.Cropper.Flip != ImageFlip.None;
+            UndoButton.IsEnabled = Surface.CanUndo;
+            RedoButton.IsEnabled = Surface.CanRedo;
         }
 
-        private void Draw_Click(object sender, RoutedEventArgs e)
+        // The tools the editor opens with.
+        private void ShowDrawTools()
         {
             Surface.Cropper.IsCropEnabled = false;
 
-            CropToolbar.Visibility = Visibility.Collapsed;
-            BasicToolbar.Visibility = Visibility.Collapsed;
-            TrimToolbar?.Visibility = Visibility.Collapsed;
+            FindName(nameof(PaintToolbar));
 
-            if (PaintToolbar == null)
+            PaintToolbar.Attach(Surface, PaintTabs);
+            PaintToolbar.Resume(0);
+        }
+
+        // The crop is the first tab, so its row comes from the left and leaves that way. The
+        // drawing stays as it is: the crop moves the media under it.
+        private void PaintTabs_CroppingChanged(object sender, EventArgs e)
+        {
+            if (PaintTabs.IsCropping)
             {
-                FindName(nameof(PaintToolbar));
-                FindName(nameof(PaintTabs));
+                PaintToolbar.Suspend(-1);
 
-                PaintToolbar.Attach(Surface, PaintTabs, _clientService);
+                Surface.Cropper.IsCropEnabled = true;
+                MediaEditorTransitions.SlideIn(CropToolbar, -1);
             }
+            else
+            {
+                Surface.Cropper.IsCropEnabled = false;
+                MediaEditorTransitions.SlideOut(CropToolbar, 1);
 
-            PaintTabs.Visibility = Visibility.Visible;
-            PaintToolbar.Open();
+                PaintToolbar.Resume(1);
+            }
         }
     }
 }

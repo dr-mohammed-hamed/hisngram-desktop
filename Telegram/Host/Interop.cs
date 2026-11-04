@@ -252,6 +252,7 @@ namespace Telegram.Host
         public const uint MONITOR_DEFAULTTONEAREST = 2;
 
         public const uint WM_EXITSIZEMOVE = 0x0232;
+        public const uint WM_ENDSESSION = 0x0016;
 
         // TRACKMOUSEEVENT flags. NONCLIENT is the one that matters here: the drag bar answers the
         // hit test with caption codes, so its mouse messages are all non-client ones.
@@ -321,6 +322,10 @@ namespace Telegram.Host
         [return: MarshalAs(UnmanagedType.Bool)]
         public static partial bool ShowWindow(IntPtr hWnd, int nCmdShow);
 
+        [LibraryImport("user32.dll", SetLastError = true)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        public static partial bool AllowSetForegroundWindow(uint dwProcessId);
+
         [LibraryImport("user32.dll")]
         [return: MarshalAs(UnmanagedType.Bool)]
         public static partial bool DestroyWindow(IntPtr hWnd);
@@ -357,6 +362,47 @@ namespace Telegram.Host
 
         [LibraryImport("user32.dll")]
         public static partial IntPtr LoadCursorW(IntPtr hInstance, int lpCursorName);
+
+        [LibraryImport("user32.dll")]
+        public static partial IntPtr SetCursor(IntPtr hCursor);
+
+        public const uint EVENT_OBJECT_SHOW = 0x8002;
+        public const uint WINEVENT_OUTOFCONTEXT = 0x0000;
+        public const int OBJID_WINDOW = 0;
+        public const int CHILDID_SELF = 0;
+        public const uint GA_ROOT = 2;
+
+        public const int IDC_ARROW = 32512;
+        public const int IDC_IBEAM = 32513;
+        public const int IDC_WAIT = 32514;
+        public const int IDC_CROSS = 32515;
+        public const int IDC_SIZENWSE = 32642;
+        public const int IDC_SIZENESW = 32643;
+        public const int IDC_SIZEWE = 32644;
+        public const int IDC_SIZENS = 32645;
+        public const int IDC_SIZEALL = 32646;
+        public const int IDC_NO = 32648;
+        public const int IDC_HAND = 32649;
+        public const int IDC_APPSTARTING = 32650;
+        public const int IDC_HELP = 32651;
+
+        [LibraryImport("user32.dll")]
+        public static partial IntPtr SetWinEventHook(uint eventMin, uint eventMax, IntPtr hmodWinEventProc, IntPtr pfnWinEventProc, uint idProcess, uint idThread, uint dwFlags);
+
+        [LibraryImport("user32.dll")]
+        public static partial IntPtr WindowFromPoint(POINT point);
+
+        [LibraryImport("user32.dll")]
+        public static partial IntPtr GetAncestor(IntPtr hWnd, uint gaFlags);
+
+        [LibraryImport("user32.dll")]
+        public static partial int GetClassNameW(IntPtr hWnd, IntPtr lpClassName, int nMaxCount);
+
+        [LibraryImport("kernel32.dll")]
+        public static partial uint GetCurrentThreadId();
+
+        [LibraryImport("kernel32.dll")]
+        public static partial uint GetCurrentProcessId();
 
         [LibraryImport("user32.dll")]
         [return: MarshalAs(UnmanagedType.Bool)]
@@ -476,5 +522,11 @@ namespace Telegram.Host
 
         public const uint WDA_NONE = 0x00000000;
         public const uint WDA_EXCLUDEFROMCAPTURE = 0x00000011;
+
+        [LibraryImport("shell32.dll", StringMarshalling = StringMarshalling.Utf16)]
+        public static partial int SetCurrentProcessExplicitAppUserModelID(string appID);
+
+        [LibraryImport("user32.dll")]
+        public static partial IntPtr LoadImageW(IntPtr hInst, IntPtr name, uint type, int cx, int cy, uint fuLoad);
     }
 }

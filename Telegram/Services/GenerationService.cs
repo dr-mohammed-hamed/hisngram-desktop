@@ -24,12 +24,12 @@ using Telegram.Native.Media;
 using Telegram.Native.Opus;
 using Telegram.Streams;
 using Telegram.Td.Api;
-using Windows.ApplicationModel;
 using Windows.Foundation;
 using Windows.Graphics.Imaging;
 using Windows.Storage;
 using Windows.Storage.FileProperties;
 using Windows.Storage.Streams;
+using Windows.UI;
 using Windows.UI.Xaml.Hosting;
 
 namespace Telegram.Services
@@ -266,7 +266,7 @@ namespace Telegram.Services
             }
 
             var path1 = Path.GetDirectoryName(source.Path).TrimEnd('\\');
-            var path2 = ApplicationData.Current.TemporaryFolder.Path.TrimEnd('\\');
+            var path2 = AppPaths.TemporaryPath.TrimEnd('\\');
 
             return string.Equals(path1, path2, StringComparison.OrdinalIgnoreCase);
         }
@@ -530,6 +530,10 @@ namespace Telegram.Services
                 var output = GetVideoOutputSize(generation, probe.Width, probe.Height);
                 var transform = GetVideoTransform(generation, (float)probe.Width, (float)probe.Height, output);
 
+                // Picked down to one of the two lowest levels. Only a pick: a video note, a story
+                // or a small video sent at its own size keeps its sound.
+                var lowLevel = generation.MaxSide > 0 && GetVideoLevel((int)output.Width, (int)output.Height) < LowLevels;
+
                 var options = new VideoTranscoderOptions
                 {
                     InputPath = file.Path,
@@ -545,6 +549,10 @@ namespace Telegram.Services
                         : generation.HasFrame
                         ? MakeStoryBitrate(probe.Bitrate, generation.Entities is { Count: > 0 })
                         : MakeVideoBitrate(probe.Height, probe.Width, probe.Bitrate, (int)output.Height, (int)output.Width),
+                    AudioBitrate = generation.AudioBitrate != 0
+                        ? (int)generation.AudioBitrate
+                        : lowLevel ? LowLevelAudioBitrate : 0,
+                    MonoAudio = lowLevel,
                     MaxFrameRate = generation.IsStill ? StillFrameRate : generation.HasFrame ? 59 : 60,
                     HardwareEncoding = allowHardware && !AppSettings.Diagnostics.DisableHardwareVideoEncoding
                 };
@@ -650,7 +658,7 @@ namespace Telegram.Services
 
                 using (var session = target.CreateDrawingSession())
                 {
-                    session.Clear(Windows.UI.Colors.Transparent);
+                    session.Clear(Colors.Transparent);
                     session.DrawImage(bitmap, new Rect(0, 0, textSide, textSide), bitmap.Bounds, 1, CanvasImageInterpolation.HighQualityCubic);
                 }
 
@@ -673,7 +681,7 @@ namespace Telegram.Services
 
             if (logoSide > 0)
             {
-                var path = Path.Combine(Package.Current.InstalledLocation.Path, "Assets", "Animations", "VideoNoteLogo.json");
+                var path = Path.Combine(AppPaths.InstalledPath, "Assets", "Animations", "VideoNoteLogo.json");
 
                 var lottie = LottieAnimation.LoadFromFile(path, logoSize, logoSize, false, null);
                 if (lottie != null)
@@ -756,7 +764,7 @@ namespace Telegram.Services
             // ever takes away strokes.
             using (var session = target.CreateDrawingSession())
             {
-                session.Clear(Windows.UI.Colors.Transparent);
+                session.Clear(Colors.Transparent);
                 session.Transform = transform;
 
                 if (strokes != null)
@@ -1109,35 +1117,56 @@ namespace Telegram.Services
             return Math.Clamp(originalBitrate, 500_000, 3_000_000);
         }
 
-        // As the official apps pick it: the source's bitrate for the pixels kept, within a range
-        // set by the output's shorter side.
-        private static int MakeVideoBitrate(double originalHeight, double originalWidth, int originalBitrate, int height, int width)
+        // The most a video's picture may take at each quality level, 240p to 1080p, by the longest
+        // side the level fits it to (StorageVideo.QualitySides).
+        private static readonly int[] LevelVideoBitrates = { 400_000, 700_000, 1_600_000, 3_000_000, 6_600_000 };
+
+        // Picked down to one of the two lowest levels, a video also takes its sound lighter: one
+        // channel, at this rate.
+        public const int LowLevels = 2;
+        public const int LowLevelAudioBitrate = 32_000;
+
+        /// <summary>
+        /// The quality level a video of this size comes out at: the lowest whose longest side
+        /// holds it.
+        /// </summary>
+        public static int GetVideoLevel(int width, int height)
+        {
+            var side = Math.Max(width, height);
+            var sides = StorageVideo.QualitySides;
+
+            for (int i = 0; i < sides.Length - 1; i++)
+            {
+                if (side <= sides[i])
+                {
+                    return i;
+                }
+            }
+
+            return sides.Length - 1;
+        }
+
+        // The source's bitrate for the pixels kept, within the bounds of the level it comes out
+        // at. The quality picker estimates the file from it too.
+        public static int MakeVideoBitrate(double originalHeight, double originalWidth, int originalBitrate, int height, int width)
         {
             float compressFactor;
             float minCompressFactor;
-            int maxBitrate;
 
-            if (Math.Min(height, width) >= 1080)
+            var maxBitrate = LevelVideoBitrates[GetVideoLevel(width, height)];
+
+            if (Math.Min(height, width) >= 720)
             {
-                maxBitrate = 6800000;
-                compressFactor = 1;
-                minCompressFactor = 1;
-            }
-            else if (Math.Min(height, width) >= 720)
-            {
-                maxBitrate = 2600000;
                 compressFactor = 1;
                 minCompressFactor = 1;
             }
             else if (Math.Min(height, width) >= 480)
             {
-                maxBitrate = 1000000;
                 compressFactor = 0.75f;
                 minCompressFactor = 0.9f;
             }
             else
             {
-                maxBitrate = 750000;
                 compressFactor = 0.6f;
                 minCompressFactor = 0.7f;
             }

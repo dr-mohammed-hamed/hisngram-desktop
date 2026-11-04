@@ -10,6 +10,7 @@ using System;
 using System.Linq;
 using System.Numerics;
 using Telegram.AI;
+using Telegram.Common;
 using Telegram.Native.AI;
 using Telegram.Navigation;
 using Windows.Devices.Input;
@@ -21,7 +22,6 @@ using Windows.UI.Xaml.Controls;
 using Windows.UI.Xaml.Hosting;
 using Windows.UI.Xaml.Input;
 using Windows.UI.Xaml.Media;
-using Windows.UI.Xaml.Shapes;
 
 namespace Telegram.Controls
 {
@@ -49,7 +49,7 @@ namespace Telegram.Controls
 
         private PathGeometry _geometry;
 
-        private Path Highlight;
+        private XamlPath Highlight;
         private Border Overlay;
 
         public ImageTextSelection()
@@ -70,7 +70,7 @@ namespace Telegram.Controls
         protected override void OnApplyTemplate()
         {
             Overlay = GetTemplateChild(nameof(Overlay)) as Border;
-            Highlight = GetTemplateChild(nameof(Highlight)) as Path;
+            Highlight = GetTemplateChild(nameof(Highlight)) as XamlPath;
             Highlight.Data = _geometry = new PathGeometry
             {
                 FillRule = FillRule.Nonzero
@@ -184,15 +184,15 @@ namespace Telegram.Controls
 
             if (_selectionPressed == RecognizedTextSelectionType.Text)
             {
-                WindowContext.SetPointerCursor(PointerCursorType.IBeam);
+                this.SetPointerCursor(PointerCursorType.IBeam);
             }
             else if (_selectionPressed == RecognizedTextSelectionType.Link)
             {
-                WindowContext.SetPointerCursor(PointerCursorType.Hand);
+                this.SetPointerCursor(PointerCursorType.Hand);
             }
             else
             {
-                WindowContext.SetPointerCursor(PointerCursorType.Arrow);
+                this.SetPointerCursor(PointerCursorType.Arrow);
             }
         }
 
@@ -208,26 +208,26 @@ namespace Telegram.Controls
 
             if (_selectionPressed == RecognizedTextSelectionType.Text)
             {
-                WindowContext.SetPointerCursor(PointerCursorType.IBeam);
+                this.SetPointerCursor(PointerCursorType.IBeam);
             }
             else if (_selectionPressed == RecognizedTextSelectionType.Link)
             {
-                WindowContext.SetPointerCursor(PointerCursorType.Hand);
+                this.SetPointerCursor(PointerCursorType.Hand);
             }
             else
             {
                 var type = _selection.IsPointWithinText(endPoint);
                 if (type == RecognizedTextSelectionType.Text)
                 {
-                    WindowContext.SetPointerCursor(PointerCursorType.IBeam);
+                    this.SetPointerCursor(PointerCursorType.IBeam);
                 }
                 else if (type == RecognizedTextSelectionType.Link)
                 {
-                    WindowContext.SetPointerCursor(PointerCursorType.Hand);
+                    this.SetPointerCursor(PointerCursorType.Hand);
                 }
                 else
                 {
-                    WindowContext.SetPointerCursor(PointerCursorType.Arrow);
+                    this.SetPointerCursor(PointerCursorType.Arrow);
                 }
             }
         }

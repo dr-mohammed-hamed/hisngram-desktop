@@ -18,6 +18,9 @@ using Windows.UI.Composition;
 using Windows.UI.ViewManagement;
 using Windows.UI.Xaml;
 using Windows.UI.Xaml.Controls;
+#if UNPACKAGED
+using Windows.Foundation.Collections;
+#endif
 
 namespace Telegram.Navigation
 {
@@ -31,6 +34,21 @@ namespace Telegram.Navigation
 
         public static new BootStrapper Current { get; private set; }
 
+        /// <summary>
+        /// The main window's thread, for the life of the process. On the desktop hosts every window
+        /// runs on it and the main one can be closed to the notification area icon, which leaves
+        /// WindowContext.Main null; UWP never closes its main view. Null until the host has
+        /// started, and on UWP until the main view exists.
+        ///
+        /// On UWP this is the MAIN view's dispatcher, not the calling thread's: every secondary
+        /// view has a thread of its own, and work dispatched here runs on the main one. That is
+        /// the opposite of <see cref="Compositor"/> next to it, which is per thread. Code that
+        /// touches a window's tree or composition goes through that window's own
+        /// WindowContext.Dispatcher instead; this is for process-wide state, and only the desktop
+        /// hosts can treat it as every window's.
+        /// </summary>
+        public IDispatcherContext Dispatcher { get; private set; }
+
         public IDictionary<string, object> SessionState { get; set; } = new Dictionary<string, object>();
 
         internal volatile bool IsMainWindowCreated;
@@ -43,15 +61,28 @@ namespace Telegram.Navigation
         // This is just a wrapper around current window's compositor.
         // This is done to simplify the porting to WinUI 3 (as there's no concept of current window)
         // Per thread rather than per window - the compositor XAML composes this thread's content
-        // with - so it needs neither WindowContext.Current nor a fork. Window.Current is a stub
-        // inside an island rather than a real window, and this is one of the things it answers.
-        public Compositor Compositor => Window.Current.Compositor;
+        // with - so it needs neither WindowContext.Current nor a fork. WinUI 3 has no
+        // Window.Current to ask.
+        [ThreadStatic]
+        private static Compositor _compositor;
+
+        public Compositor Compositor => _compositor ??=
+#if WINUI3
+            // Fully qualified: CsWinRT.cs aliases the bare CompositionTarget to CompositionTargetImpl.
+            Microsoft.UI.Xaml.Media.CompositionTarget.GetCompositorForCurrentThread();
+#else
+            Window.Current.Compositor;
+#endif
 
         public BootStrapper()
         {
             Current = this;
+#if !WINUI3
+            // Application.Suspending and .Resuming are UWP app model events: a desktop process is
+            // never suspended, so WinUI 3 has neither.
             Resuming += OnResuming;
             Suspending += OnSuspending;
+#endif
 
             UISettings.TextScaleFactorChanged += OnTextScaleFactorChanged;
             TextScaleFactor = UISettings.TextScaleFactor;
@@ -67,6 +98,70 @@ namespace Telegram.Navigation
             return WindowContext.ForEachAsync(window => window.ConsolidateAsync());
         }
 
+        /// <summary>
+        /// The notification area icon was clicked. Usually there is a window to raise; on a host
+        /// where closing to the icon closes the window for real there is not, and the app has to
+        /// be opened again from nothing.
+        /// </summary>
+        public void ActivateFromNotifyIcon()
+        {
+            if (WindowContext.Main is WindowContext window)
+            {
+                window.Activate();
+                return;
+            }
+
+            ReopenFromNotifyIcon();
+        }
+
+        /// <summary>
+        /// Only the hosts that really close their windows implement this; where the window was
+        /// merely hidden the call above found it and this is elided.
+        /// </summary>
+        partial void ReopenFromNotifyIcon();
+
+#if UNPACKAGED
+        /// <summary>
+        /// A toast was clicked. The same pipeline a tg: link arriving at a running app goes
+        /// through, so it navigates to the chat and copes with the window having been closed to the
+        /// notification area icon.
+        /// </summary>
+        public void ActivateFromToast(string argument, Dictionary<string, string> input)
+        {
+            Logger.Info();
+            CallInternalActivated(new ToastClickedEventArgs(argument, input));
+        }
+
+        /// <summary>
+        /// What the shell builds for a package and hands nobody else. Partial for the same reason
+        /// PlainActivatedEventArgs is.
+        /// </summary>
+        private sealed partial class ToastClickedEventArgs : IToastNotificationActivatedEventArgs
+        {
+            public ToastClickedEventArgs(string argument, Dictionary<string, string> input)
+            {
+                Argument = argument;
+                UserInput = new ValueSet();
+
+                foreach (var item in input)
+                {
+                    UserInput[item.Key] = item.Value;
+                }
+            }
+
+            public string Argument { get; }
+
+            public ValueSet UserInput { get; }
+
+            public ActivationKind Kind => ActivationKind.ToastNotification;
+
+            // ToastActivator holds every click until the first activation has run.
+            public ApplicationExecutionState PreviousExecutionState => ApplicationExecutionState.Running;
+
+            public SplashScreen SplashScreen => null;
+        }
+#endif
+
         protected virtual void OnWindowActivated(WindowContext window, bool active)
         {
 
@@ -75,9 +170,8 @@ namespace Telegram.Navigation
 
         /// <summary>
         /// The app theme, which on UWP is Application.RequestedTheme and has to be assigned before
-        /// InitializeComponent - it cannot be changed afterwards. An island host never runs the
-        /// app model startup that makes it settable at all, so it takes the theme per island
-        /// instead, through the content root WindowContext already sets.
+        /// InitializeComponent - it cannot be changed afterwards. WinUI allows it until the first
+        /// window has content.
         /// </summary>
         protected partial void SetApplicationTheme(ApplicationTheme theme);
 
@@ -92,7 +186,7 @@ namespace Telegram.Navigation
         /// <summary>
         /// Which window this activation belongs to - not "is the app up?". UWP answers with the
         /// view the system activated into, which for a share target is one it made for the
-        /// purpose. A Win32 host has to decide, because nothing makes views for it.
+        /// purpose. WinUI has to decide, because nothing makes windows for it.
         ///
         /// Resolved once, at the top of the waterfall, and passed down from there: nothing below
         /// reaches for WindowContext.Current, which is thread-static and answers for whichever
@@ -126,6 +220,12 @@ namespace Telegram.Navigation
 
         // it is the intent of Template 10 to no longer require Launched/Activated overrides, only OnStartAsync()
 
+        // Microsoft.UI.Xaml.Application has OnLaunched and nothing else: every other activation
+        // kind reaches a WinUI 3 app through AppInstance.GetActivatedEventArgs instead of through
+        // an override. So the seven below are not overriding anything there - the entry point is
+        // BootStrapper.WinUI.cs, which reads the same arguments out of AppInstance and calls the
+        // same CallInternalActivated. Everything past that line is shared by all four flavours.
+#if !WINUI3
         protected sealed override void OnActivated(IActivatedEventArgs e)
         {
             Logger.Info();
@@ -167,6 +267,7 @@ namespace Telegram.Navigation
             Logger.Info();
             CallInternalActivated(args);
         }
+#endif
 
         public bool PrelaunchActivated { get; private set; }
 

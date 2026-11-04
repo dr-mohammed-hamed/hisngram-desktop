@@ -27,7 +27,6 @@ using Windows.UI.Xaml.Automation.Peers;
 using Windows.UI.Xaml.Controls;
 using Windows.UI.Xaml.Controls.Primitives;
 using Windows.UI.Xaml.Documents;
-using Windows.UI.Xaml.Hosting;
 using Windows.UI.Xaml.Input;
 using Windows.UI.Xaml.Media.Imaging;
 
@@ -621,7 +620,7 @@ namespace Telegram.Controls.Messages
                     control = panel.Children[index + 1] as Control;
                 }
 
-                control?.Focus(Windows.UI.Xaml.FocusState.Keyboard);
+                control?.Focus(FocusState.Keyboard);
             }
             if (e.Key is >= VirtualKey.Left and <= VirtualKey.Down && false)
             {

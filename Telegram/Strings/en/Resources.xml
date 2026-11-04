@@ -4732,6 +4732,9 @@
     <string name="PhotoEditorText">Text</string>
     <string name="PhotoEditorSticker">Sticker</string>
     <string name="PaintShapes">Shapes</string>
+    <string name="StoryCrop">Crop</string>
+    <string name="DiscardChanges">Discard changes</string>
+    <string name="PhotoEditorDiscardAlert">Are you sure you want to discard all changes?</string>
     <string name="PaintShapeFilled">Filled</string>
     <string name="PaintCircle">Circle</string>
     <string name="PaintRectangle">Rectangle</string>
@@ -5372,6 +5375,8 @@
     <string name="PremiumStickers">Premium Stickers</string>
     <string name="CaptionsLimitTitle">Captions</string>
     <string name="CaptionsLimitSubtitle">Use longer descriptions for your photos and videos</string>
+    <string name="CaptionPremiumTitle">Maximum Length Reach</string>
+    <string name="CaptionPremiumSubtitle_other">Increase this limit **{0}** times to **{1}** symbols by subscribing to __Telegram Premium.__</string>
 
 
 
@@ -6145,6 +6150,19 @@
     <string name="StoryError">Couldn’t upload</string>
     <string name="TryAgain">Try Again</string>
     <string name="StoryCancelTooLate">This story has finished uploading and will be posted.</string>
+    <string name="StoryReactionsWidgetLimit2_other">You can’t add up more than {0} reactions tags to a story.</string>
+    <string name="StoryWidgetLink">Link</string>
+    <string name="StoryWidgetLocation">Location</string>
+    <string name="StoryWidgetPhoto">Photo</string>
+    <string name="StoryLinkCreate">Create Link</string>
+    <string name="StoryLinkAdd">Add Link</string>
+    <string name="StoryLinkEdit">Update Link</string>
+    <string name="StoryLinkURLPlaceholder">Enter URL</string>
+    <string name="StoryLinkNameHeader">Customize Link Text</string>
+    <string name="StoryLinkNamePlaceholder">Link Text</string>
+    <string name="StoryLinkPremium">Subscribe to **Telegram Premium** to add links to stories.</string>
+    <string name="StoryPremiumFormatting">Subscribe to **Telegram Premium** to add links and text formatting to your stories.</string>
+    <string name="StoryLinkLimitMessage_other">You can’t add more than {0} links to a story.</string>
     <string name="LimitReachedStoriesCount2First_one">You can post **{0}** story in **24** hours.</string>
     <string name="LimitReachedStoriesCount2First_other">You can post **{0}** stories in **24** hours.</string>
     <string name="LimitReachedStoriesCount2Second_one">Subscribe to **Telegram Premium** to increase this limit to **{0}**.</string>
@@ -14449,15 +14467,17 @@
     <string name="BotTypeNonBinary">Non-binary</string>
 
     <!--NOT FINAL: the toast for a wallet card that holds all the collectibles it can. Replace with
-        the Android string once it ships, and remove this block.-->
+        the final string once it ships, and remove this block.-->
     <string name="WalletCardFull">You can add up to {0} collectibles to your card.</string>
 
-    <!--NOT FINAL: the toast offering the rich editor for a structured paste, in TDesktop's wording
-        (lng_rich_paste_toast*). Replace with the Android strings once they ship, and remove this block.-->
+    <!--NOT FINAL: the toast offering the rich editor for a structured paste, and the one offering a
+        plain paste in place of markdown. Replace with the final strings once they ship, and remove
+        this block.-->
     <string name="RichPasteToast">Pasted as plain text</string>
     <string name="RichPasteToastEditor">Restore formatting in editor</string>
     <string name="RichPasteToastPremium">**Subscribe to Premium** to preserve formatting when pasting.</string>
-
+    <string name="RichPasteToastMarkdown">Pasted with Markdown formatting</string>
+    <string name="RichPasteToastPlain">Paste as plain text instead</string>
 
   <!-- new from translations.telegram.org -->
 
@@ -14496,4 +14516,6 @@
   <string name="WelcomeMessageHint_few">New members will see these messages\nwhen they join</string>
   <string name="WelcomeMessageHint_many">New members will see these messages\nwhen they join</string>
   <string name="WelcomeMessageHint_other">New members will see these messages\nwhen they join</string>
+
+  <string name="UseNavigationBar">Use Navigation Bar</string>
 </resources>

@@ -30,7 +30,7 @@ namespace Telegram.Navigation
                 // The web proxy carrier view is never shown: none of the per-window setup applies, but
                 // its awaits still need to resume on its thread.
 #if NET9_0_OR_GREATER
-                System.Threading.SynchronizationContext.SetSynchronizationContext(new Windows.System.DispatcherQueueSynchronizationContext(Windows.System.DispatcherQueue.GetForCurrentThread()));
+                System.Threading.SynchronizationContext.SetSynchronizationContext(new DispatcherQueueSynchronizationContext(DispatcherQueue.GetForCurrentThread()));
 #endif
                 return;
             }
@@ -97,7 +97,14 @@ namespace Telegram.Navigation
             }
 
             Logger.Info("Creating the window context");
-            return new WindowContext(window);
+            context = new WindowContext(window);
+
+            if (context.IsInMainView)
+            {
+                Dispatcher = context.Dispatcher;
+            }
+
+            return context;
         }
 
         protected sealed override void OnLaunched(LaunchActivatedEventArgs e)

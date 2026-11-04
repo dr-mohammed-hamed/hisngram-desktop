@@ -15,8 +15,6 @@ using Telegram.Td.Api;
 using Telegram.ViewModels;
 using Telegram.Views.Popups;
 using Windows.System;
-using Windows.UI.Core;
-using Windows.UI.ViewManagement;
 using Windows.UI.Xaml;
 using Windows.UI.Xaml.Controls;
 using Windows.UI.Xaml.Input;
@@ -26,19 +24,25 @@ namespace Telegram.Views
 {
     public partial class InstantPageArgs
     {
-        public InstantPageArgs(WebPageInstantView instantView, string url)
+        public InstantPageArgs(WebPageInstantView instantView, string url, string title = null)
         {
             InstantView = instantView;
             Url = url;
+            Title = title;
         }
 
         public WebPageInstantView InstantView { get; }
 
+        /// <summary>
+        /// Null for a page that has no address, such as a local Markdown file.
+        /// </summary>
         public string Url { get; set; }
+
+        public string Title { get; }
 
         public override string ToString()
         {
-            return Url;
+            return Url ?? Title;
         }
     }
 
@@ -75,12 +79,21 @@ namespace Telegram.Views
             // stay outside the selection.
             _textSelectionManager ??= new TextSelectionManager(this, ScrollingHost, handleContextMenu: true);
 
-            Dispatcher.AcceleratorKeyActivated += OnAcceleratorKeyActivated;
+            _window = WindowContext.ForXamlRoot(this);
+
+            if (_window != null)
+            {
+                _window.AcceleratorKeyActivated += OnAcceleratorKeyActivated;
+            }
         }
 
         private void OnUnloaded(object sender, RoutedEventArgs e)
         {
-            Dispatcher.AcceleratorKeyActivated -= OnAcceleratorKeyActivated;
+            if (_window != null)
+            {
+                _window.AcceleratorKeyActivated -= OnAcceleratorKeyActivated;
+                _window = null;
+            }
 
             // Detach explicitly: the manager hooks the STATIC FocusManager events while a
             // selection is live, which would otherwise keep this page alive for the session.
@@ -88,9 +101,11 @@ namespace Telegram.Views
             _textSelectionManager = null;
         }
 
-        private void OnAcceleratorKeyActivated(CoreDispatcher sender, AcceleratorKeyEventArgs args)
+        private WindowContext _window;
+
+        private void OnAcceleratorKeyActivated(object sender, AcceleratorKeyActivatedEventArgs args)
         {
-            if (args.VirtualKey == VirtualKey.Number0 && VirtualKeyModifiers.Control == WindowContext.KeyModifiers())
+            if (args.Key == VirtualKey.Number0 && VirtualKeyModifiers.Control == WindowContext.KeyModifiers())
             {
                 _zoomFactor = 7;
                 ZoomingHost.ZoomFactor = 1.0;
@@ -121,13 +136,12 @@ namespace Telegram.Views
                 return;
             }
 
-            if (args.Url?.StartsWith("tg") is true)
+            if (args.Url == null)
             {
                 Feedback.Visibility = Visibility.Collapsed;
+                Header.FileName = args.Title;
             }
 
-            // A local .md file is opened as tg://<file name>, which is no valid Uri when the name
-            // has a space in it. The page renders regardless; it just has no link to share.
             Uri.TryCreate(args.Url, UriKind.Absolute, out Uri uri);
             ViewModel.ShareLink = uri;
             ViewModel.ShareTitle = args.Url;
@@ -464,8 +478,8 @@ namespace Telegram.Views
 
         private async void ByNavigation(Action<INavigationService> action)
         {
-            WindowContext.Main.Dispatcher.Dispatch(() => action(WindowContext.Main.GetNavigationService()));
-            await ApplicationViewSwitcher.SwitchAsync(WindowContext.Main.Id);
+            var window = await WindowContext.SwitchToMainAsync();
+            window?.Dispatcher.Dispatch(() => action(window.GetNavigationService()));
         }
 
         private void Hyperlink_Click(RichTextPhoneNumber phoneNumber)

@@ -14,8 +14,8 @@ namespace Telegram.Host
 {
     /// <summary>
     /// Where a window was, per <c>PersistedId</c>. UWP gets this from the shell for nothing -
-    /// <c>ApplicationView.PersistedStateId</c> - so this exists only to bring the Win32 flavour
-    /// back to parity.
+    /// <c>ApplicationView.PersistedStateId</c> - so this exists only to bring the WinUI flavour
+    /// back to parity: the framework keeps no window placement of its own.
     ///
     /// Position and size only, deliberately: a window that was closed maximized opens restored.
     /// That is why the placement is read rather than the window rect - <c>rcNormalPosition</c> is
@@ -29,17 +29,29 @@ namespace Telegram.Host
         private const string ContainerName = "WindowLayout";
 
         private static ISettingsStore _store;
-        private static ISettingsStore Store => _store ??= ApplicationDataSettingsStore.Local.GetContainer(ContainerName);
+        private static ISettingsStore Store => _store ??= SettingsStore.Local.GetContainer(ContainerName);
 
         /// <summary>
         /// Call between creating the window and showing it, so it opens where it belongs rather
-        /// than moving once it is on screen.
+        /// than moving once it is on screen - and after its content has said which caption buttons
+        /// it wants, since that decides whether it is resizable.
         /// </summary>
         public static void Restore(IntPtr hwnd, string persistedId)
         {
             if (string.IsNullOrEmpty(persistedId) || !TryReadRect(persistedId, out var rect))
             {
                 return;
+            }
+
+            // Only where it was, for a window that cannot be resized: the size saved may be one it
+            // was dragged to before it stopped being resizable, and it could never leave it again.
+            var current = new WINDOWPLACEMENT { length = Marshal.SizeOf<WINDOWPLACEMENT>() };
+            var style = (long)Win32.GetWindowLongPtrW(hwnd, Win32.GWL_STYLE);
+
+            if ((style & Win32.WS_THICKFRAME) == 0 && Win32.GetWindowPlacement(hwnd, ref current))
+            {
+                rect.right = rect.left + current.rcNormalPosition.right - current.rcNormalPosition.left;
+                rect.bottom = rect.top + current.rcNormalPosition.bottom - current.rcNormalPosition.top;
             }
 
             // The monitor it was on may be gone, and a window restored onto no monitor at all is
@@ -56,9 +68,9 @@ namespace Telegram.Host
                 Clamp(ref rect, info.rcWork);
             }
 
-            // SW_HIDE, not SW_SHOWNORMAL: this runs before the island is attached, and asking for
-            // a normal show here would put an empty window on screen a moment early. The restored
-            // bounds are recorded either way, and the caller's ShowWindow uses them.
+            // SW_HIDE, not SW_SHOWNORMAL: this runs before the window is first shown, and asking
+            // for a normal show here would put it on screen before its caller does. The restored
+            // bounds are recorded either way, and the caller's show uses them.
             var placement = new WINDOWPLACEMENT
             {
                 length = Marshal.SizeOf<WINDOWPLACEMENT>(),

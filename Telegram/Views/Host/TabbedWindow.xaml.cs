@@ -7,10 +7,9 @@
 
 using Microsoft.UI.Xaml.Controls;
 using System;
+using Telegram.Common;
 using Telegram.Controls;
 using Telegram.Navigation;
-using Windows.ApplicationModel.Core;
-using Windows.UI.Core;
 using Windows.UI.Xaml;
 using Windows.UI.Xaml.Controls;
 
@@ -38,14 +37,14 @@ namespace Telegram.Views.Host
 
     public sealed partial class TabbedWindow : WindowContent
     {
+        private readonly bool _forWebApps;
 
         public TabbedWindow(WindowContext context, TabViewItem newTab, bool forWebApps)
             : base(context)
         {
             InitializeComponent();
 
-            var coreTitleBar = CoreApplication.GetCurrentView().TitleBar;
-            coreTitleBar.ExtendViewIntoTitleBar = true;
+            Window.ExtendViewIntoTitleBar = true;
 
             if (forWebApps)
             {
@@ -63,9 +62,9 @@ namespace Telegram.Views.Host
             {
                 MenuButton.Visibility = Visibility.Collapsed;
                 CloseButton.Visibility = Visibility.Collapsed;
-
-                coreTitleBar.LayoutMetricsChanged += OnLayoutMetricsChanged;
             }
+
+            _forWebApps = forWebApps;
 
             if (newTab != null)
             {
@@ -74,12 +73,6 @@ namespace Telegram.Views.Host
                 //newTab.IsClosable = false;
                 //newTab.IsBackButtonVisibleChanged += OnIsBackButtonVisibleChanged;
             }
-        }
-
-        protected override void OnUnloaded()
-        {
-            var coreTitleBar = CoreApplication.GetCurrentView().TitleBar;
-            coreTitleBar.LayoutMetricsChanged -= OnLayoutMetricsChanged;
         }
 
         protected override UIElement TitleBarElement => Footer;
@@ -101,81 +94,21 @@ namespace Telegram.Views.Host
             //}
         }
 
-        private bool _backButtonCollapsed = true;
-
-        private void OnIsBackButtonVisibleChanged(object sender, EventArgs e)
-        {
-            //if (sender is not TabbedPageItem item)
-            //{
-            //    return;
-            //}
-
-            //MenuButton.IsChecked = item.IsBackButtonVisible;
-
-            //var show = item.IsBackButtonVisible;
-            //if (show != _backButtonCollapsed)
-            //{
-            //    return;
-            //}
-
-            //_backButtonCollapsed = !show;
-            //BackButton.Visibility = Visibility.Visible;
-
-            //var tabContainerGrid = Navigation.GetChild<Grid>(x => x.Name == "TabContainerGrid");
-            //if (tabContainerGrid == null)
-            //{
-            //    return;
-            //}
-
-            //ElementCompositionPreview.SetIsTranslationEnabled(tabContainerGrid, true);
-
-            //var visual1 = ElementComposition.GetElementVisual(BackButton);
-            //var visual2 = ElementComposition.GetElementVisual(tabContainerGrid);
-
-            //var batch = visual1.Compositor.CreateScopedBatch(CompositionBatchTypes.Animation);
-            //batch.Completed += (s, args) =>
-            //{
-            //    visual2.Properties.InsertVector3("Translation", Vector3.Zero);
-            //    BackButton.Visibility = show
-            //        ? Visibility.Visible
-            //        : Visibility.Collapsed;
-            //};
-
-            //var offset = visual1.Compositor.CreateScalarKeyFrameAnimation();
-            //offset.InsertKeyFrame(0, show ? -40 : 0);
-            //offset.InsertKeyFrame(1, show ? 0 : -40);
-            //offset.Duration = Constants.FastAnimation;
-
-            //var scale = BootStrapper.Current.Compositor.CreateVector3KeyFrameAnimation();
-            //scale.InsertKeyFrame(show ? 0 : 1, Vector3.Zero);
-            //scale.InsertKeyFrame(show ? 1 : 0, Vector3.One);
-            //scale.Duration = Constants.FastAnimation;
-
-            //var opacity = BootStrapper.Current.Compositor.CreateScalarKeyFrameAnimation();
-            //opacity.InsertKeyFrame(show ? 0 : 1, 0);
-            //opacity.InsertKeyFrame(show ? 1 : 0, 1);
-
-            //visual1.CenterPoint = new Vector3(24);
-
-            //visual2.StartAnimation("Translation.X", offset);
-            //visual1.StartAnimation("Scale", scale);
-            //visual1.StartAnimation("Opacity", opacity);
-            //batch.End();
-        }
-
-        private void Navigation_AddTabButtonClick(TabView sender, object args)
-        {
-            throw new System.NotImplementedException();
-        }
-
         public void AddNewTab(TabViewItem newTab)
         {
             Navigation.TabItems.Insert(Math.Min(Navigation.SelectedIndex + 1, Navigation.TabItems.Count), newTab);
             Navigation.SelectedIndex++;
         }
 
-        private void OnLayoutMetricsChanged(CoreApplicationViewTitleBar sender, object args)
+        protected override void OnWindowTitleBarChanged()
         {
+            // Web apps give Footer a fixed width for their own menu and close buttons.
+            if (_forWebApps)
+            {
+                return;
+            }
+
+            var window = Window;
             // To ensure that the tabs in the titlebar are not occluded by shell
             // content, we must ensure that we account for left and right overlays.
             // In LTR layouts, the right inset includes the caption buttons and the
@@ -186,17 +119,17 @@ namespace Telegram.Views.Host
             // then when our flow direction is RTL.
             if (Navigation.FlowDirection == FlowDirection.LeftToRight)
             {
-                Footer.MinWidth = sender.SystemOverlayRightInset;
-                Header.MinWidth = sender.SystemOverlayLeftInset;
+                Footer.MinWidth = window.SystemOverlayRightInset;
+                Header.MinWidth = window.SystemOverlayLeftInset;
             }
             else
             {
-                Footer.MinWidth = sender.SystemOverlayLeftInset;
-                Header.MinWidth = sender.SystemOverlayRightInset;
+                Footer.MinWidth = window.SystemOverlayLeftInset;
+                Header.MinWidth = window.SystemOverlayRightInset;
             }
 
             // Ensure that the height of the custom regions are the same as the titlebar.
-            Footer.Height = Header.Height = sender.Height;
+            Footer.Height = Header.Height = window.TitleBarHeight;
         }
 
         private void OnTabCloseRequested(TabView sender, TabViewTabCloseRequestedEventArgs args)
@@ -205,7 +138,7 @@ namespace Telegram.Views.Host
             // dispatch, and mutating TabItems there fails the removal with E_INVALIDARG. Close on
             // the next turn instead.
             var tab = args.Tab;
-            _ = Dispatcher.RunAsync(CoreDispatcherPriority.Normal, () => CloseTab(tab));
+            this.PostOnUIThread(() => CloseTab(tab));
         }
 
         private void CloseTab(TabViewItem tab)

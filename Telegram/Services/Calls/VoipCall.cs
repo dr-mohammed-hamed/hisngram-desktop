@@ -7,7 +7,6 @@
 
 using System;
 using System.Collections.Generic;
-using System.IO;
 using System.Threading.Tasks;
 using Telegram.Common;
 using Telegram.Native.Calls;
@@ -15,11 +14,9 @@ using Telegram.Navigation;
 using Telegram.Navigation.Services;
 using Telegram.Td.Api;
 using Telegram.Views.Calls;
-using Windows.ApplicationModel;
 using Windows.ApplicationModel.Calls;
 using Windows.Foundation;
 using Windows.Graphics.Capture;
-using Windows.UI.ViewManagement;
 using Windows.UI.Xaml;
 
 namespace Telegram.Services.Calls
@@ -783,14 +780,14 @@ namespace Telegram.Services.Calls
         {
             var persistedId = "Call";
 
-            var oldViewId = navigationService.Window.Id;
+            var previous = navigationService.Window;
             var found = false;
 
             await WindowContext.ForEachAsync(window =>
             {
                 if (window.PersistedId == persistedId)
                 {
-                    _ = ApplicationViewSwitcher.SwitchAsync(window.Id, oldViewId);
+                    _ = window.SwitchToAsync(previous);
                     found = true;
                 }
             });
@@ -970,7 +967,7 @@ namespace Telegram.Services.Calls
                             user.PhoneNumber,
                             GetPhoto(user),
                             Strings.AppName,
-                            new Uri(Path.Combine(Package.Current.InstalledLocation.Path, "Assets\\Logos\\LockScreenLogo.png")),
+                            new Uri(AppPaths.GetInstalledPath("Assets\\Logos\\LockScreenLogo.png")),
                             string.Empty,
                             null,
                             VoipPhoneCallMedia.Audio | VoipPhoneCallMedia.Video,

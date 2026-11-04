@@ -242,7 +242,7 @@ namespace Telegram.ViewModels
                         {
                             BeginOnUIThread(() =>
                             {
-                                NavigationService?.NavigateToInstant(instantView, "tg://" + System.IO.Path.GetFileName(path));
+                                NavigationService?.NavigateToInstant(instantView, null, System.IO.Path.GetFileName(path));
                             });
                             return;
                         }

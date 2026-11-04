@@ -24,10 +24,20 @@ namespace Telegram.Services
 
         public List<Venue> Venues { get; }
 
-        public GetVenuesResult(string offset, List<Venue> venues)
+        /// <summary>
+        /// The inline query the venues came from, and each venue's result in it, in the same
+        /// order: a story area names a found venue by the two.
+        /// </summary>
+        public long QueryId { get; }
+
+        public List<string> ResultIds { get; }
+
+        public GetVenuesResult(string offset, List<Venue> venues, long queryId = 0, List<string> resultIds = null)
         {
             NextOffset = offset;
             Venues = venues;
+            QueryId = queryId;
+            ResultIds = resultIds;
         }
     }
 
@@ -37,6 +47,19 @@ namespace Telegram.Services
         void StopTracking();
 
         Task<Location> GetPositionAsync(INavigationService navigation);
+
+        /// <summary>
+        /// Whether location access has been granted already, so the position can be had without
+        /// asking.
+        /// </summary>
+        bool HasLocationAccess { get; }
+
+        /// <summary>
+        /// The weather where the device is, kept for the rest of the hour at about the same place.
+        /// Without <paramref name="navigation"/> it asks for nothing, and needs location access to
+        /// have been granted already.
+        /// </summary>
+        Task<CurrentWeather> GetCurrentWeatherAsync(INavigationService navigation);
 
         Task<GetVenuesResult> GetVenuesAsync(long chatId, double latitude, double longitude, string query = null, string offset = null);
     }
@@ -105,16 +128,67 @@ namespace Telegram.Services
                 var accessStatus = await CheckDeviceAccessAsync(navigation);
                 if (accessStatus)
                 {
-                    var geolocator = new Geolocator { DesiredAccuracy = PositionAccuracy.Default };
-                    var location = await geolocator.GetGeopositionAsync();
-
-                    return new Location(
-                        location.Coordinate.Point.Position.Latitude,
-                        location.Coordinate.Point.Position.Longitude,
-                        location.Coordinate.Accuracy);
+                    return await GetGeopositionAsync();
                 }
             }
             catch { }
+
+            return null;
+        }
+
+        private static async Task<Location> GetGeopositionAsync()
+        {
+            var geolocator = new Geolocator { DesiredAccuracy = PositionAccuracy.Default };
+            var location = await geolocator.GetGeopositionAsync();
+
+            return new Location(
+                location.Coordinate.Point.Position.Latitude,
+                location.Coordinate.Point.Position.Longitude,
+                location.Coordinate.Accuracy);
+        }
+
+        public bool HasLocationAccess => DeviceAccessInformation.CreateFromDeviceClass(DeviceClass.Location).CurrentStatus == DeviceAccessStatus.Allowed;
+
+        private CurrentWeather _weather;
+        private string _weatherKey;
+
+        public async Task<CurrentWeather> GetCurrentWeatherAsync(INavigationService navigation)
+        {
+            Location location = null;
+
+            if (navigation != null)
+            {
+                location = await GetPositionAsync(navigation);
+            }
+            else if (HasLocationAccess)
+            {
+                try
+                {
+                    location = await GetGeopositionAsync();
+                }
+                catch { }
+            }
+
+            if (location == null)
+            {
+                return null;
+            }
+
+            // About a hundred metres, within the same hour.
+            var key = string.Format("{0}:{1}:{2}", Math.Round(location.Latitude * 1000), Math.Round(location.Longitude * 1000), DateTime.UtcNow.Ticks / TimeSpan.TicksPerHour);
+            if (_weather != null && _weatherKey == key)
+            {
+                return _weather;
+            }
+
+            var response = await _clientService.SendAsync(new GetCurrentWeather(new Location(location.Latitude, location.Longitude, 0)));
+            if (response is CurrentWeather weather)
+            {
+                _weather = weather;
+                _weatherKey = key;
+
+                return weather;
+            }
 
             return null;
         }
@@ -180,15 +254,18 @@ namespace Telegram.Services
             var response = await _clientService.SendAsync(new GetInlineQueryResults(user.Id, chatId, new Location(latitude, longitude, 0), query ?? string.Empty, offset ?? string.Empty));
             if (response is InlineQueryResults inlineResults)
             {
+                var ids = new List<string>();
+
                 foreach (var item in inlineResults.Results)
                 {
                     if (item is InlineQueryResultVenue venue)
                     {
                         results.Add(venue.Venue);
+                        ids.Add(venue.Id);
                     }
                 }
 
-                new GetVenuesResult(inlineResults.NextOffset, results);
+                return new GetVenuesResult(inlineResults.NextOffset, results, inlineResults.InlineQueryId, ids);
             }
 
             return new GetVenuesResult(null, results);

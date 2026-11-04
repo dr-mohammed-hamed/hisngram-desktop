@@ -17,12 +17,12 @@ using Telegram.Td.Api;
 using Telegram.ViewModels;
 using Windows.UI.Xaml;
 using Windows.UI.Xaml.Controls;
-using Windows.UI.Xaml.Hosting;
+using Windows.UI.Xaml.Controls.Primitives;
 using Windows.UI.Xaml.Input;
 
 namespace Telegram.Views.Stories.Popups
 {
-    public sealed partial class StoryInteractionsPopup : ContentPopup
+    public sealed partial class StoryInteractionsPopup : ModalPopup
     {
         public StoryInteractionsViewModel ViewModel => DataContext as StoryInteractionsViewModel;
 
@@ -33,7 +33,7 @@ namespace Telegram.Views.Stories.Popups
             SecondaryButtonText = Strings.Close;
         }
 
-        private void OnOpened(ContentDialog sender, ContentDialogOpenedEventArgs args)
+        private void OnOpened(ModalPopup sender, ModalPopupOpenedEventArgs args)
         {
             ShowHideSkeleton();
 
@@ -237,7 +237,7 @@ namespace Telegram.Views.Stories.Popups
                 Text = Strings.StoryViewsSortDescription
             });
 
-            flyout.ShowAt(sender as FrameworkElement, Windows.UI.Xaml.Controls.Primitives.FlyoutPlacementMode.BottomEdgeAlignedRight);
+            flyout.ShowAt(sender as FrameworkElement, FlyoutPlacementMode.BottomEdgeAlignedRight);
         }
 
         private bool _skeletonCollapsed = true;

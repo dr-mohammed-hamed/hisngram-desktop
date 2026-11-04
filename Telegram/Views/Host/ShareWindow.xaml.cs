@@ -13,7 +13,6 @@ using Telegram.Navigation.Services;
 using Telegram.Services;
 using Telegram.Td.Api;
 using Telegram.Views.Popups;
-using Windows.ApplicationModel;
 using Windows.ApplicationModel.Activation;
 using Windows.ApplicationModel.DataTransfer.ShareTarget;
 using Windows.UI.Xaml.Controls;
@@ -58,7 +57,7 @@ namespace Telegram.Views.Host
                 try
                 {
                     var options = new Windows.System.LauncherOptions();
-                    options.TargetApplicationPackageFamilyName = Package.Current.Id.FamilyName;
+                    options.TargetApplicationPackageFamilyName = AppIdentity.FamilyName;
 
                     await Windows.System.Launcher.LaunchUriAsync(new Uri("tg://"), options);
                 }
@@ -99,7 +98,7 @@ namespace Telegram.Views.Host
             }
         }
 
-        private void OnClosed(ContentDialog sender, ContentDialogClosedEventArgs args)
+        private void OnClosed(ModalPopup sender, ModalPopupClosedEventArgs args)
         {
             if (sender is not ChooseChatsPopup chooseChats)
             {

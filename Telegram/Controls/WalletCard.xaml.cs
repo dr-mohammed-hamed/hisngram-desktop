@@ -9,6 +9,7 @@ using LinqToVisualTree;
 using Microsoft.Graphics.Canvas.Geometry;
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Linq;
 using System.Numerics;
 using System.Text;
@@ -30,6 +31,7 @@ using Windows.UI.Xaml.Controls;
 using Windows.UI.Xaml.Hosting;
 using Windows.UI.Xaml.Input;
 using Windows.UI.Xaml.Media;
+using Windows.UI.Xaml.Media.Imaging;
 using Windows.UI.Xaml.Shapes;
 
 namespace Telegram.Controls
@@ -46,7 +48,7 @@ namespace Telegram.Controls
     /// rather than the screen: the tilt, the material that is lit by it, and the skeleton that
     /// stands in before the numbers are known.
     /// </remarks>
-    public sealed partial class WalletCard : UserControl
+    public sealed partial class WalletCard : UserControl, AnimatedImageLoader.IFrameTarget
     {
         private bool _skeleton;
 
@@ -96,11 +98,17 @@ namespace Telegram.Controls
                 target: CardAddressShadow, color: Colors.White, offset: new Vector3(1, 0, 0));
 
             CreatePrintShadows();
+
+            // An eject asked for before the card was in a window has been waiting for its clock.
+            _flusher = AnimatedImageLoader.GetFlusher(XamlRoot);
+            UpdateRendering();
         }
 
         private void OnUnloaded(object sender, RoutedEventArgs e)
         {
             StopRendering();
+            _flusher = null;
+
             FinishReveal();
             FinishEject();
             RestoreSlotText();
@@ -318,13 +326,21 @@ namespace Telegram.Controls
         private float _revealRadius = -1;
         private float _revealMix = 1;
 
+        // The size the symbol is decoded and rasterized at, in face units: larger than any slot, so
+        // every sprite scales it down.
+        private const float PatternSourceSize = 48;
+
         private readonly List<PatternSymbol> _symbols = new();
         private UpgradedGift _patternGift;
 
+        private AnimatedImage _patternSource;
+        private CompositionVisualSurface _patternSurface;
+        private CompositionSurfaceBrush _patternBrush;
+        private ContainerVisual _patternContainer;
+
         private sealed class PatternSymbol
         {
-            public AnimatedImage Image;
-            public CompositeTransform Transform;
+            public SpriteVisual Sprite;
             public float X;
             public float Y;
             public float Size;
@@ -533,45 +549,83 @@ namespace Telegram.Controls
 
             _patternGift = gift;
 
-            foreach (var symbol in _symbols)
-            {
-                PatternLayer.Children.Remove(symbol.Image);
-            }
-
-            _symbols.Clear();
+            ClearPattern();
 
             if (gift?.Symbol?.Sticker == null || clientService == null)
             {
                 return;
             }
 
-            var source = DelayedFileSource.FromSticker(clientService, gift.Symbol.Sticker);
-            var color = _style.Pattern;
+            // One hidden image, rasterized once and shown by a sprite per slot, all sharing its brush.
+            _patternSource = new AnimatedImage
+            {
+                Source = DelayedFileSource.FromSticker(clientService, gift.Symbol.Sticker),
+                ReplacementColor = new SolidColorBrush(_style.Pattern),
+                Width = PatternSourceSize,
+                Height = PatternSourceSize,
+                FrameSize = new Size(PatternSourceSize, PatternSourceSize),
+                DecodeFrameType = DecodePixelType.Logical,
+                AutoPlay = false,
+                IsViewportAware = false,
+                IsHitTestVisible = false,
+                Opacity = 0
+            };
+
+            PatternLayer.Children.Add(_patternSource);
+
+            var compositor = ElementComposition.GetElementVisual(PatternLayer).Compositor;
+
+            _patternSurface = compositor.CreateVisualSurface();
+            _patternSurface.SourceVisual = ElementComposition.GetElementVisual(_patternSource);
+            _patternSurface.SourceSize = new Vector2(PatternSourceSize);
+
+            _patternBrush = compositor.CreateSurfaceBrush(_patternSurface);
+            _patternBrush.Stretch = CompositionStretch.Fill;
+
+            _patternContainer = compositor.CreateContainerVisual();
 
             foreach (var (x, y, size, alpha) in PatternSlots(FaceWidth, FaceHeight))
             {
-                var transform = new CompositeTransform { CenterX = size / 2, CenterY = size / 2 };
-                var image = new AnimatedImage
-                {
-                    Source = source,
-                    Width = size,
-                    Height = size,
-                    FrameSize = new Size(48, 48),
-                    DecodeFrameType = Windows.UI.Xaml.Media.Imaging.DecodePixelType.Logical,
-                    AutoPlay = false,
-                    IsHitTestVisible = false,
-                    RenderTransform = transform
-                };
+                var sprite = compositor.CreateSpriteVisual();
+                sprite.Brush = _patternBrush;
+                sprite.Size = new Vector2(size);
+                sprite.CenterPoint = new Vector3(size / 2, size / 2, 0);
 
-                image.SetEffect(AnimatedImageEffect.Silhouette, color, 0);
-                Canvas.SetLeft(image, x - size / 2);
-                Canvas.SetTop(image, y - size / 2);
-                PatternLayer.Children.Add(image);
-
-                _symbols.Add(new PatternSymbol { Image = image, Transform = transform, X = x, Y = y, Size = size, Alpha = alpha });
+                _patternContainer.Children.InsertAtTop(sprite);
+                _symbols.Add(new PatternSymbol { Sprite = sprite, X = x, Y = y, Size = size, Alpha = alpha });
             }
 
+            ElementCompositionPreview.SetElementChildVisual(PatternLayer, _patternContainer);
+
             StepSymbols(-1, Vector2.Zero, 0);
+        }
+
+        private void ClearPattern()
+        {
+            if (_patternSource == null)
+            {
+                return;
+            }
+
+            ElementCompositionPreview.SetElementChildVisual(PatternLayer, null);
+
+            foreach (var symbol in _symbols)
+            {
+                symbol.Sprite.Dispose();
+            }
+
+            _symbols.Clear();
+
+            _patternContainer.Dispose();
+            _patternBrush.Dispose();
+            _patternSurface.Dispose();
+
+            PatternLayer.Children.Remove(_patternSource);
+
+            _patternSource = null;
+            _patternSurface = null;
+            _patternBrush = null;
+            _patternContainer = null;
         }
 
         /// <summary>
@@ -612,10 +666,9 @@ namespace Telegram.Controls
                     }
                 }
 
-                symbol.Transform.ScaleX = symbol.Transform.ScaleY = sizeK;
-                symbol.Transform.TranslateX = dx;
-                symbol.Transform.TranslateY = dy;
-                symbol.Image.Opacity = symbol.Alpha * opacity * pop;
+                symbol.Sprite.Scale = new Vector3(sizeK, sizeK, 1);
+                symbol.Sprite.Offset = new Vector3(symbol.X - symbol.Size / 2 + dx, symbol.Y - symbol.Size / 2 + dy, 0);
+                symbol.Sprite.Opacity = symbol.Alpha * opacity * pop;
             }
         }
 
@@ -756,9 +809,6 @@ namespace Telegram.Controls
         private const double Thickness = 9;
         private static readonly double[] PlateDepths = { 1, 2 / 3.0, 1 / 3.0 };
 
-        // QrButton's place on the face, where the surface draws the chip.
-        private static readonly Rect QrRect = new(FaceWidth - 96, 80, 48, 36);
-
         // At rest the stars would cost a draw every frame for as long as the card is on screen, so
         // they twinkle only while the card is moving.
         private static readonly bool TwinkleWhileIdle = false;
@@ -778,8 +828,9 @@ namespace Telegram.Controls
         private float _units;
         private float _scale;
 
+        private AnimatedImageLoader.FrameFlusher _flusher;
         private bool _rendering;
-        private TimeSpan _lastFrame;
+        private long _lastFrame;
 
         // Where the pointer asks the card to be, and where it is on its way there.
         private bool _hovering;
@@ -907,7 +958,12 @@ namespace Telegram.Controls
         // Raised by the compositor, which has thrown away whatever the surface held.
         private void OnRenderingDeviceReplaced(CompositionGraphicsDevice sender, RenderingDeviceReplacedEventArgs args)
         {
-            this.BeginOnUIThread(Draw);
+            this.BeginOnUIThread(Redraw);
+        }
+
+        private void Redraw()
+        {
+            Draw();
         }
 
         // The surface is drawn at the size the card is shown, not at the face's design size, so the
@@ -925,7 +981,7 @@ namespace Telegram.Controls
 
             _units = width / FaceWidth;
             _scale = (float)(rasterization * _units);
-            _surface.SetLayout(new Size(FaceWidth, FaceHeight), WalletStickerLayer.CornerRadius, QrRect, _scale);
+            _surface.SetLayout(new Size(FaceWidth, FaceHeight), WalletStickerLayer.CornerRadius, WalletStickerLayer.ChipRect, _scale);
 
             var size = new Vector2(FaceWidth + margin * 2, FaceHeight + margin * 2) * _units;
             var offset = new Vector3(-margin * _units, -margin * _units, 0);
@@ -1017,11 +1073,11 @@ namespace Telegram.Controls
             {
                 StopRendering();
             }
-            else if (!_rendering)
+            else if (!_rendering && _flusher != null)
             {
                 _rendering = true;
-                _lastFrame = TimeSpan.Zero;
-                CompositionTarget.Rendering += OnRendering;
+                _lastFrame = 0;
+                _flusher.Subscribe(this);
             }
         }
 
@@ -1030,14 +1086,13 @@ namespace Telegram.Controls
             if (_rendering)
             {
                 _rendering = false;
-                CompositionTarget.Rendering -= OnRendering;
+                _flusher.Unsubscribe(this);
             }
         }
 
-        private void OnRendering(object sender, object e)
+        bool AnimatedImageLoader.IFrameTarget.OnFrame(long time)
         {
-            var time = e is RenderingEventArgs args ? args.RenderingTime : TimeSpan.Zero;
-            var dt = _lastFrame == TimeSpan.Zero ? 0 : Math.Min((time - _lastFrame).TotalSeconds, 1.0 / 20);
+            var dt = _lastFrame == 0 ? 0 : Math.Min((double)(time - _lastFrame) / Stopwatch.Frequency, 1.0 / 20);
             _lastFrame = time;
 
             if (PowerSavingPolicy.AreSmoothTransitionsEnabled)
@@ -1077,7 +1132,15 @@ namespace Telegram.Controls
             }
 
             Apply();
-            Draw();
+
+            // Nothing a flight moves is on the face, which was drawn before it started: the tilt
+            // that turns it is XAML's, and the stars can miss a twinkle.
+            if (_ejectElapsed >= 0 && _revealElapsed < 0)
+            {
+                return false;
+            }
+
+            return Draw();
         }
 
         private void Apply()
@@ -1113,9 +1176,9 @@ namespace Telegram.Controls
             _dropShadow.Opacity = MaxShadowOpacity * (float)(progress * progress * (3 - 2 * progress));
         }
 
-        private void Draw()
+        private bool Draw()
         {
-            _surface?.Draw(new WalletCardFrame
+            return _surface != null && _surface.Draw(new WalletCardFrame
             {
                 Time = (float)_time,
                 Pitch = (float)_pitch,
@@ -1132,10 +1195,10 @@ namespace Telegram.Controls
 
         // The whole motion, one progress driving three curves: the slide out of the slot over its
         // first 40%, and from 30% a spring for the turn and the flight, and an ease for the slot's
-        // edge rising out of the way. The beta's 650 ms.
+        // edge rising out of the way.
         private const float EjectSeconds = 0.65f;
 
-        // Putting it back runs the same curves backwards, in the beta's 380 ms.
+        // Putting it back runs the same curves backwards, faster.
         private const float InsertSeconds = 0.38f;
 
         // The tilt about the slot line while the card comes out, in degrees: what makes it a
@@ -1303,7 +1366,7 @@ namespace Telegram.Controls
                 // The first frame it is seen is its first, however long the ones that made the
                 // popup took: the clock starts on the next frame.
                 dt = 0;
-                _lastFrame = TimeSpan.Zero;
+                _lastFrame = 0;
             }
 
             LayoutRoot.Opacity = 1;

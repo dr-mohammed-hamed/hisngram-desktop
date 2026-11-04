@@ -29,12 +29,12 @@ using Telegram.Views.Stars.Popups;
 using Telegram.Views.Tabbed;
 using Telegram.Views.Wallet;
 using Windows.ApplicationModel.DataTransfer;
-using Windows.UI.ViewManagement;
 using Windows.UI.Xaml;
 using Windows.UI.Xaml.Controls;
 using Windows.UI.Xaml.Data;
 using Windows.UI.Xaml.Media;
 using Windows.UI.Xaml.Media.Animation;
+using Windows.UI.Xaml.Navigation;
 
 namespace Telegram.Common
 {
@@ -63,14 +63,14 @@ namespace Telegram.Common
 
         public async void NavigateToTextEditor(long chatId, MessageTopic topic, long messageId, RichMessage message, InputMessageReplyTo replyTo = null, MessageSendOptions sendOptions = null)
         {
-            var oldViewId = Window.Id;
+            var previous = Window;
             var found = false;
 
             await WindowContext.ForEachAsync(window =>
             {
                 if (window.Content is RichTextWindow textEditor && textEditor.AreTheSame(chatId, messageId))
                 {
-                    _ = ApplicationViewSwitcher.SwitchAsync(window.Id, oldViewId);
+                    _ = window.SwitchToAsync(previous);
                     found = true;
                 }
             });
@@ -94,14 +94,14 @@ namespace Telegram.Common
         {
             if (sourceLink != null)
             {
-                var oldViewId = Window.Id;
+                var previous = Window;
                 var found = false;
 
                 await WindowContext.ForEachAsync(window =>
                 {
                     if (window.Content is WebAppWindow webApp && webApp.AreTheSame(sourceLink))
                     {
-                        _ = ApplicationViewSwitcher.SwitchAsync(window.Id, oldViewId);
+                        _ = window.SwitchToAsync(previous);
                         found = true;
                     }
                 });
@@ -142,15 +142,15 @@ namespace Telegram.Common
         /// </remarks>
         public async void NavigateToWallet()
         {
-            var oldViewId = Window.Id;
             var sessionId = ClientService.SessionId;
+            var previous = Window;
             var found = false;
 
             await WindowContext.ForEachAsync(window =>
             {
                 if (window.Content is WalletWindow wallet && wallet.SessionId == sessionId)
                 {
-                    _ = ApplicationViewSwitcher.SwitchAsync(window.Id, oldViewId);
+                    _ = window.SwitchToAsync(previous);
                     found = true;
                 }
             });
@@ -185,14 +185,14 @@ namespace Telegram.Common
             }
         }
 
-        public void NavigateToInstant(WebPageInstantView instantView, string url)
+        public void NavigateToInstant(WebPageInstantView instantView, string url, string title = null)
         {
             TabViewItem CreateTabViewItem(WindowContext window)
             {
                 var frame = new Frame();
                 var service = new TLNavigationService(Session, window, frame, "InstantView"); // BootStrapper.Current.NavigationServiceFactory(BootStrapper.BackButton.Ignore, frame, _clientService.SessionId, "ciccio", false);
 
-                service.Navigate(typeof(InstantPage), new InstantPageArgs(instantView, url));
+                service.Navigate(typeof(InstantPage), new InstantPageArgs(instantView, url, title));
 
                 var tabViewItem = new TabViewItem
                 {
@@ -238,7 +238,7 @@ namespace Telegram.Common
 
         private async void NavigateToTab(Func<WindowContext, TabViewItem> newTab, ViewServiceOptions parameters)
         {
-            var oldViewId = Window.Id;
+            var previous = Window;
             var found = false;
 
             await WindowContext.ForEachAsync(window =>
@@ -247,7 +247,7 @@ namespace Telegram.Common
                 {
                     page.AddNewTab(newTab(window));
 
-                    _ = ApplicationViewSwitcher.SwitchAsync(window.Id, oldViewId);
+                    _ = window.SwitchToAsync(previous);
                     found = true;
                 }
             });
@@ -606,7 +606,7 @@ namespace Telegram.Common
                         chatPage.Activate(this);
                         chatPage.ViewModel.NavigationService = this;
                         chatPage.ViewModel.Dispatcher = Dispatcher;
-                        await chatPage.ViewModel.NavigatedToAsync(parameter, Windows.UI.Xaml.Navigation.NavigationMode.New, state);
+                        await chatPage.ViewModel.NavigatedToAsync(parameter, NavigationMode.New, state);
 
                         FrameFacade.RaiseNavigated(parameter);
                         Frame.ForwardStack.Clear();
@@ -647,7 +647,7 @@ namespace Telegram.Common
 
                                     GoBackAt(0, false);
 
-                                    Frame.BackStack.Add(new Windows.UI.Xaml.Navigation.PageStackEntry(target, parameter, null));
+                                    Frame.BackStack.Add(new PageStackEntry(target, parameter, null));
                                     GoBack(state, new SlideNavigationTransitionInfo { Effect = SlideNavigationTransitionEffect.FromRight });
                                     Frame.ForwardStack.Clear();
                                     return;

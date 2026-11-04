@@ -40,12 +40,14 @@ using Telegram.Views.Popups;
 using Telegram.Views.Settings;
 using Windows.ApplicationModel.DataTransfer;
 using Windows.Foundation;
+using Windows.UI;
 using Windows.UI.Composition;
 using Windows.UI.Xaml;
 using Windows.UI.Xaml.Automation;
 using Windows.UI.Xaml.Automation.Peers;
 using Windows.UI.Xaml.Controls;
 using Windows.UI.Xaml.Controls.Primitives;
+using Windows.UI.Xaml.Documents;
 using Windows.UI.Xaml.Hosting;
 using Windows.UI.Xaml.Input;
 using Windows.UI.Xaml.Media;
@@ -65,6 +67,10 @@ namespace Telegram.Views
 
         private readonly DispatcherTimer _memoryUsageTimer;
         private double _memoryUsage;
+        private double _sharedCommitUsage;
+        private double _videoMemoryUsage;
+        private double _sharedMemoryUsage;
+        private uint _handles;
 
         // Leak watch. A step this big in the SETTLED heap is worth interrupting for; smaller ones
         // are indistinguishable from a big chat being opened.
@@ -99,6 +105,7 @@ namespace Telegram.Views
             InitializeLock();
 
             UpdateChatFolders();
+            UpdateNavigationBar();
 
             VisualUtilities.DropShadow(UpdateShadow);
 
@@ -198,7 +205,14 @@ namespace Telegram.Views
 
         private string PollGC()
         {
+#if WINUI3
+            // GarbageCollectionMonitor is not built for this flavour: it tracks CoreWindow
+            // activation and the UWP suspend/resume events, and has neither here. The other two
+            // call sites are already behind #if !NET9_0_OR_GREATER, so this is the only one.
+            var occurred = string.Empty;
+#else
             var occurred = GarbageCollectionMonitor.Debug();
+#endif
             var first = true;
 
             for (int i = 0; i <= 2; i++)
@@ -224,19 +238,31 @@ namespace Telegram.Views
 
         private void MemoryUsageTimer_Tick(object sender, object e)
         {
-            var memoryUsage = Math.Round(Windows.System.MemoryManager.AppMemoryUsage / 1024.0 / 1024.0);
+            // AppMemoryUsage, the two commits summed, cannot tell a composition surface leak from a
+            // heap one: surfaces are shared with DWM, so they land in the shared commit, each with a
+            // handle.
+            NativeUtils.GetMemoryUsage(out ulong privateCommit, out ulong sharedCommit, out ulong dedicatedVideo, out ulong sharedVideo, out uint handles);
+
+            var memoryUsage = Math.Round(privateCommit / 1024.0 / 1024.0);
+            var sharedCommitUsage = Math.Round(sharedCommit / 1024.0 / 1024.0);
+            var videoMemoryUsage = Math.Round(dedicatedVideo / 1024.0 / 1024.0);
+            var sharedMemoryUsage = Math.Round(sharedVideo / 1024.0 / 1024.0);
             //var occurred = PollGC();
             var paused = PollPause();
 
             //double unmanaged = currentProcess.NativeHeap / 1024.0 / 1024.0;
             double managed = GC.GetTotalMemory(false) / 1024.0 / 1024.0; // currentProcess.ManagedHeap / 1024.0 / 1024.0;
 
-            if (memoryUsage != _memoryUsage)
+            if (memoryUsage != _memoryUsage || sharedCommitUsage != _sharedCommitUsage || videoMemoryUsage != _videoMemoryUsage || sharedMemoryUsage != _sharedMemoryUsage || handles != _handles)
             {
-                MemoryLabel.Text = $"- {memoryUsage:F0} MB, {managed:F0} MB" + paused /*+ occurred*/ + WindowContent.DebugInline();
+                MemoryLabel.Text = $"- {memoryUsage + sharedCommitUsage:F0} MB ({memoryUsage:F0} private, {sharedCommitUsage:F0} shared), resident {videoMemoryUsage:F0} VRAM + {sharedMemoryUsage:F0} RAM, {handles} handles, {managed:F0} MB" + paused /*+ occurred*/ + WindowContent.DebugInline();
             }
 
             _memoryUsage = memoryUsage;
+            _sharedCommitUsage = sharedCommitUsage;
+            _handles = handles;
+            _videoMemoryUsage = videoMemoryUsage;
+            _sharedMemoryUsage = sharedMemoryUsage;
 
             DetectMemoryStep();
         }
@@ -331,6 +357,11 @@ namespace Telegram.Views
                     viewModel.Dispose();
                 }
 
+#if UNPACKAGED
+                // The next account's page reports its own downloads, which may be none.
+                TaskbarButton.SetProgress(0, 0);
+#endif
+
                 _drain.Dispose();
 
                 _archive?.Changed -= OnArchiveChanged;
@@ -343,6 +374,9 @@ namespace Telegram.Views
 
                 MasterDetail.Dispose();
                 SettingsView?.Dispose();
+
+                Navigation.SelectionChanged -= Navigation_SelectionChanged;
+                Navigation.SelectedItem = null;
 
                 if (_memoryUsageTimer != null)
                 {
@@ -431,6 +465,10 @@ namespace Telegram.Views
             }
 
             Downloads?.UpdateFileDownloads(update);
+
+#if UNPACKAGED
+            TaskbarButton.SetProgress(update.DownloadedSize, update.TotalSize);
+#endif
         }
 
         public void Handle(UpdateChatIsMarkedAsUnread update)
@@ -829,12 +867,6 @@ namespace Telegram.Views
 
             var peer = FrameworkElementAutomationPeer.FromElement(TitleText);
             peer?.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);
-
-            try
-            {
-                NavigationService.Window.Title = text;
-            }
-            catch { }
         }
 
         private void HideState()
@@ -843,12 +875,6 @@ namespace Telegram.Views
             StateLabel.Text = Constants.RELEASE
                 ? Strings.AppDisplayName
                 : Strings.AppName;
-
-            try
-            {
-                NavigationService.Window.Title = string.Empty;
-            }
-            catch { }
         }
 
         public void Handle(UpdateActiveCall update)
@@ -908,6 +934,20 @@ namespace Telegram.Views
             this.BeginOnUIThread(UpdateChatFoldersLayout);
         }
 
+        public void Handle(UpdateNavigationBar update)
+        {
+            this.BeginOnUIThread(UpdateNavigationBar);
+        }
+
+        private void UpdateNavigationBar()
+        {
+            Navigation.Visibility = AppSettings.Appearance.DisableNavigationBar
+                ? Visibility.Collapsed
+                : Visibility.Visible;
+
+            UpdatePaneToggleButtonVisibility();
+        }
+
         #endregion
 
         private bool _tabsTopCollapsed = true;
@@ -929,7 +969,7 @@ namespace Telegram.Views
                     ? _tabsTopCollapsed ? -74 : -78
                     : -12;
 
-                TopicListPresenter.Margin = new Thickness(80, padding, 0, 0);
+                TopicListPresenter.Margin = new Thickness(72, padding, 0, 0);
             }
 
             Stories.TabsTopCollapsed = !show;
@@ -1207,6 +1247,7 @@ namespace Telegram.Views
             Show(SettingsRoot, _prevIndex > INDEX_SETTINGS, INDEX_SETTINGS);
 
             _prevIndex = INDEX_SETTINGS;
+            UpdatePaneToggleButtonVisibility();
         }
 
         private void UpdateUser(User user)
@@ -1344,6 +1385,7 @@ namespace Telegram.Views
                 .Subscribe<UpdateSuggestedActions>(Handle)
                 .Subscribe<UpdateActiveCall>(Handle)
                 .Subscribe<UpdateChatFoldersLayout>(Handle)
+                .Subscribe<UpdateNavigationBar>(Handle)
                 .Subscribe<UpdateConfetti>(Handle);
         }
 
@@ -1424,6 +1466,12 @@ namespace Telegram.Views
         private async void CollectAndAnalyze()
         {
             await CollectAsync();
+
+            // After the collection, so the surfaces it finalized are released first. DComp keeps a
+            // released surface's atlas region, and with it the page it sits in, until its graphics
+            // device is trimmed, and Direct3D what it released until its context is flushed.
+            Direct2D.Current.Device.Trim();
+            Direct2D.Current.Trim();
 
             Logger.Info(WindowContent.DebugCounters());
 
@@ -1992,7 +2040,8 @@ namespace Telegram.Views
         private void UpdatePaneToggleButtonVisibility()
         {
             var visible = ViewModel.Chats.Items.ChatList is ChatListArchive
-                || !_searchCollapsed;
+                || !_searchCollapsed
+                || (_prevIndex != INDEX_CHATS && AppSettings.Appearance.DisableNavigationBar);
 
             if (MasterDetail.CurrentState == MasterDetailState.Minimal)
             {
@@ -3313,10 +3362,66 @@ namespace Telegram.Views
         {
             var theme = ActualTheme;
             var flyout = new MenuFlyout();
+
             flyout.CreateFlyoutItem(MenuItemSwitchTheme, theme == ElementTheme.Dark ? Strings.SwitchThemeToDay : Strings.SwitchThemeToNight, theme == ElementTheme.Dark ? Icons.Sun : Icons.Moon);
             flyout.CreateFlyoutSeparator();
+
+            if (AppSettings.Appearance.DisableNavigationBar)
+            {
+                var items = LifetimeService.Current.GetItemsForMenu(true, out _);
+
+                foreach (var session in items)
+                {
+                    var template = Resources["SessionItemTemplate"] as DataTemplate;
+                    var content = template.LoadContent() as Grid;
+                    content.DataContext = session;
+
+                    var user = session.ClientService.GetUser(session.UserId);
+                    if (user == null)
+                    {
+                        session.ClientService.Send(new GetUser(session.UserId));
+                        continue;
+                    }
+
+                    var title = content.FindName("TitleLabel") as TextBlock;
+                    title.Text = user.FullName();
+
+                    var photo = content.Children[0] as ProfilePicture;
+                    photo.Source = ProfilePictureSource.User(session.ClientService, user);
+
+                    var identity = content.FindName("Identity") as IdentityIcon;
+                    var botVerified = content.FindName("BotVerified") as CustomEmojiIcon;
+
+                    identity.SetStatus(session.ClientService, user, botVerified);
+
+                    var item = new MenuFlyoutButton
+                    {
+                        Content = content,
+                        CommandParameter = session,
+                        Command = new RelayCommand<ISession>(Root.Switch)
+                    };
+
+                    AutomationProperties.SetName(item, user.FullName());
+
+                    flyout.Items.Add(item);
+                }
+
+                if (items.Count < Constants.MaxAccountCount)
+                {
+                    flyout.CreateFlyoutItem(MenuItemAddAccount, Strings.AddAccount, Icons.AddCircle);
+                }
+
+                flyout.CreateFlyoutSeparator();
+            }
+
             flyout.CreateFlyoutItem(MenuItemContacts, Strings.Contacts, Icons.Person);
             flyout.CreateFlyoutItem(MenuItemCalls, Strings.Calls, Icons.Call);
+
+            if (AppSettings.Appearance.DisableNavigationBar)
+            {
+                flyout.CreateFlyoutItem(MenuItemSettings, Strings.Settings, Icons.Settings);
+            }
+
             flyout.CreateFlyoutSeparator();
             flyout.CreateFlyoutItem(MenuItemCreateGroup, Strings.NewGroup, Icons.People);
 
@@ -3334,6 +3439,11 @@ namespace Telegram.Views
             }
 
             flyout.ShowAt(Photo, FlyoutPlacementMode.BottomEdgeAlignedLeft, overlap: true);
+        }
+
+        private void MenuItemSettings()
+        {
+            SetPivotSelectedIndex(INDEX_SETTINGS);
         }
 
         private async void MenuItemSwitchTheme()
@@ -3377,7 +3487,7 @@ namespace Telegram.Views
                 batch.Completed += (s, args) =>
                 {
                     visual.Clip = null;
-                    visual.Brush = visual.Compositor.CreateColorBrush(Windows.UI.Colors.Transparent);
+                    visual.Brush = visual.Compositor.CreateColorBrush(Colors.Transparent);
 
                     ElementCompositionPreview.SetElementChildVisual(Transition, visual.Compositor.CreateSpriteVisual());
 
@@ -3625,8 +3735,24 @@ namespace Telegram.Views
                         var icon = Icons.ParseFolder(folder.Icon);
                         var glyph = Icons.FolderToGlyph(icon);
 
-                        // TODO: Custom emojis
-                        item.CreateFlyoutItem(viewModel.AddToFolder, (folder.Id, chat), folder.Name.Text.Text, glyph.Item1);
+                        var textBlock = new RichTextBlock
+                        {
+                            IsTextSelectionEnabled = false
+                        };
+
+                        var paragraph = new Paragraph();
+                        textBlock.Blocks.Add(paragraph);
+
+                        CustomEmojiIcon.Add(textBlock, paragraph.Inlines, ViewModel.ClientService, folder.Name);
+
+                        var folderItem = new MenuFlyoutChatFolder
+                        {
+                            Icon = MenuFlyoutHelper.CreateIcon(glyph.Item1),
+                            Content = textBlock,
+                            CommandParameter = (folder.Id, chat),
+                            Command = new RelayCommand<(int, Chat)>(viewModel.AddToFolder)
+                        };
+                        item.Items.Add(folderItem);
                     }
                 }
 
@@ -3894,7 +4020,7 @@ namespace Telegram.Views
             var margin = _tabsTopCollapsed ? 38 : 74;
 
             DialogsPanel.Margin = new Thickness(0, -margin, 0, 0);
-            TopicListPresenter.Margin = new Thickness(80, padding, 0, 0);
+            TopicListPresenter.Margin = new Thickness(72, padding, 0, 0);
 
             void ShowHideTopicListCompleted()
             {
@@ -3921,7 +4047,7 @@ namespace Telegram.Views
 
             var compositor = chats.Compositor;
 
-            var inset = 80;
+            var inset = 72;
             var width = ChatsList.ActualSize.X - inset;
 
             var sourceOffset = new Vector2(inset, 0);
@@ -4257,8 +4383,18 @@ namespace Telegram.Views
 
         private void Navigation_SelectionChanged(object sender, SelectionChangedEventArgs e)
         {
-            SetPivotSelectedIndex(Navigation.SelectedIndex);
+            var index = Navigation.SelectedIndex;
+            if (index != -1)
+            {
+                SetPivotSelectedIndex(index);
+            }
+            else if (e.RemovedItems?.Count > 0)
+            {
+                Navigation.SelectedItem = e.RemovedItems[0];
+            }
         }
+
+        private int _advanced;
 
         private void Navigation_ItemClick(object sender, ItemClickEventArgs e)
         {
@@ -4273,6 +4409,16 @@ namespace Telegram.Views
                     || ViewModel.Folders.Count > 0 && !ViewModel.Chats.Items.ChatList.AreTheSame(ViewModel.Folders[0].ChatList))
                 {
                     UpdateFolder(ViewModel.Folders.Count > 0 ? ViewModel.Folders[0] : ChatFolderViewModel.Main);
+                }
+            }
+            else if (Navigation.SelectedIndex == INDEX_SETTINGS && e.ClickedItem is MainNavigationItemSettings)
+            {
+                _advanced++;
+
+                if (_advanced >= 10)
+                {
+                    _advanced = 0;
+                    MasterDetail.NavigationService.Navigate(typeof(DiagnosticsPage));
                 }
             }
         }

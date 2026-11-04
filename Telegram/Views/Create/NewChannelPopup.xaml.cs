@@ -12,13 +12,12 @@ using Telegram.Controls.Media;
 using Telegram.ViewModels.Create;
 using Telegram.ViewModels.Drawers;
 using Windows.UI.Xaml;
-using Windows.UI.Xaml.Controls;
 using Windows.UI.Xaml.Controls.Primitives;
 using Windows.UI.Xaml.Media.Imaging;
 
 namespace Telegram.Views.Create
 {
-    public sealed partial class NewChannelPopup : ContentPopup
+    public sealed partial class NewChannelPopup : ModalPopup
     {
         public NewChannelViewModel ViewModel => DataContext as NewChannelViewModel;
 
@@ -87,7 +86,7 @@ namespace Telegram.Views.Create
             }
         }
 
-        private void OnPrimaryButtonClick(ContentDialog sender, ContentDialogButtonClickEventArgs args)
+        private void OnPrimaryButtonClick(ModalPopup sender, ModalPopupButtonClickEventArgs args)
         {
             ViewModel.Create();
         }

@@ -19,7 +19,6 @@ using Telegram.Services.Settings;
 using Telegram.Td.Api;
 using Telegram.ViewModels.Delegates;
 using Telegram.Views.Popups;
-using Windows.Storage;
 using Windows.UI;
 using Windows.UI.Xaml.Navigation;
 
@@ -127,7 +126,7 @@ namespace Telegram.ViewModels
                 var split = data.Slug.Split('#');
                 if (split[0] == Constants.WallpaperLocalFileName)
                 {
-                    var local = TdExtensions.GetLocalFile(System.IO.Path.Combine(ApplicationData.Current.TemporaryFolder.Path, Constants.WallpaperLocalFileName));
+                    var local = TdExtensions.GetLocalFile(System.IO.Path.Combine(AppPaths.TemporaryPath, Constants.WallpaperLocalFileName));
                     var document = new Document(Constants.WallpaperLocalFileName, "image/jpeg", null, null, local);
 
                     background = new Background(Constants.WallpaperLocalId, false, false, Constants.WallpaperLocalFileName, document, new BackgroundTypeWallpaper(false, false));
@@ -541,7 +540,7 @@ namespace Telegram.ViewModels
             {
                 try
                 {
-                    var item = await ApplicationData.Current.TemporaryFolder.GetFileAsync(Constants.WallpaperLocalFileName);
+                    var item = await AppPaths.TemporaryFolder.GetFileAsync(Constants.WallpaperLocalFileName);
                     var generated = await GenerationService.PrepareAsync(item, ConversionType.Copy, forceCopy: true);
 
                     return new BackgroundInfo(new InputBackgroundLocal(generated), new BackgroundTypeWallpaper(_isBlurEnabled, false), dark);

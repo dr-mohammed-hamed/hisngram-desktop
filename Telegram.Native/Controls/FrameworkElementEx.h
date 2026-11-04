@@ -1,8 +1,5 @@
 #pragma once
 
-#include <winrt/Windows.UI.Xaml.h>
-#include <winrt/Windows.UI.Xaml.Media.h>
-
 template <typename TDerived, typename TBase>
 struct FrameworkElementEx : TBase
 {
@@ -19,6 +16,12 @@ struct FrameworkElementEx : TBase
         this->Unloaded({ this, &FrameworkElementEx::HandleChanged });
     }
 
+    // Connected means in the live tree, and nothing less. Parent and VisualTreeHelper.GetParent
+    // return null on every element of a subtree whose ancestor has left the live tree, not only on
+    // the element that was removed: a template child of a pooled control, the content of a detached
+    // frame, anything nested in them. Each of them gets Unloaded, the probe reads null, OnUnloaded
+    // runs and IsConnected is false. Nothing under a detached ancestor is still connected because it
+    // has a parent of its own.
     bool IsConnected() const noexcept { return m_loaded; }
     bool IsDisconnected() const noexcept { return m_unloaded; }
 
@@ -29,7 +32,7 @@ private:
     bool m_loaded{ false };
     bool m_unloaded{ false };
 
-    void HandleChanged(winrt::Windows::Foundation::IInspectable const&, winrt::Windows::UI::Xaml::RoutedEventArgs const&)
+    void HandleChanged(winrt::Windows::Foundation::IInspectable const&, winrt::UIXaml::RoutedEventArgs const&)
     {
         // TODO: unfortunately FrameworkElement.Parent returns null
         // whenever the control is a DataTemplate root or similar,
@@ -50,7 +53,7 @@ private:
         }
     }
 
-    winrt::Windows::UI::Xaml::DependencyObject GetParent()
+    winrt::UIXaml::DependencyObject GetParent()
     {
         try
         {
@@ -60,7 +63,7 @@ private:
                 return parent;
             }
 
-            return winrt::Windows::UI::Xaml::Media::VisualTreeHelper::GetParent(*this);
+            return winrt::UIXaml::Media::VisualTreeHelper::GetParent(*this);
         }
         catch (...)
         {

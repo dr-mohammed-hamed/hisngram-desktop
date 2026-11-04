@@ -20,7 +20,6 @@ namespace Telegram.Controls
         private bool _pressed;
         private bool _holdable;
         private double _delta;
-        private double _distance;
         private double _lastX;
         private FrameworkElement _target;
 
@@ -50,7 +49,12 @@ namespace Telegram.Controls
         private double _minLength = 0;
         private double _maxLength = 1;
 
+        private double _cover = 0;
+
         private const double THICKNESS = 12;
+
+        // The playhead's width in the template, which its position is centred by.
+        private const double HEAD_WIDTH = 3;
 
         private const double ZOOM_DELAY = 500;
         private const double ZOOM_DURATION = 300;
@@ -77,6 +81,17 @@ namespace Telegram.Controls
 
         // Raised on every frame of a zoom, so that what is drawn under the track can follow it.
         public event EventHandler ViewChanged;
+
+        public event EventHandler CoverChanged;
+
+        // True when the playhead is taken, false when it is let go.
+        public event EventHandler<bool> HeadDraggingChanged;
+
+        /// <summary>
+        /// The frame a video is shown by before it plays: where the playhead was last dragged to,
+        /// and always inside the selection, as playback moves the playhead on.
+        /// </summary>
+        public double Cover => _cover;
 
         // How many times shorter the window a held handle zooms into is; 1 never zooms.
         public double ZoomFactor { get; set; } = 1;
@@ -118,6 +133,7 @@ namespace Telegram.Controls
 
             _value = Math.Clamp(_value, _minimum, _maximum);
 
+            ClampCover();
             Arrange();
         }
 
@@ -136,12 +152,16 @@ namespace Telegram.Controls
         protected override void OnMaximumChanged(double oldMaximum, double newMaximum)
         {
             _maximum = newMaximum;
+
+            ClampCover();
             Arrange();
         }
 
         protected override void OnMinimumChanged(double oldMinimum, double newMinimum)
         {
             _minimum = newMinimum;
+
+            ClampCover();
             Arrange();
         }
 
@@ -177,13 +197,7 @@ namespace Telegram.Controls
                 _tempMax = Math.Max(0, _maximum - _minLength);
                 _target = MinimumThumb;
             }
-            else if (e.OriginalSource == MiddleThumb1)
-            {
-                _tempMin = 0;
-                _tempMax = 1 - (_maximum - _minimum);
-                _target = MiddleThumb1;
-            }
-            else if (e.OriginalSource == MiddleThumb2)
+            else if (e.OriginalSource == MiddleThumb1 || e.OriginalSource == MiddleThumb2)
             {
                 _tempMin = _minimum;
                 _tempMax = _maximum;
@@ -211,14 +225,15 @@ namespace Telegram.Controls
                 SetView(_zoomed ? _zoomStart : 0, _zoomed ? _zoomLength : 1);
             }
 
-            _delta = _target.Margin.Left - point.X;
-            _distance = _maximum - _minimum;
+            // Pressed anywhere inside the selection, the playhead jumps to put its centre under
+            // the pointer and is dragged from there. -HEAD_WIDTH / 2 is the delta that inverts
+            // Arrange's margin for that centre.
+            _delta = e.OriginalSource == MiddleThumb1
+                ? -HEAD_WIDTH / 2
+                : _target.Margin.Left - point.X;
             _lastX = point.X;
 
-            if (_target != MiddleThumb1)
-            {
-                _toolTip.IsOpen = true;
-            }
+            _toolTip.IsOpen = true;
 
             // Not the playhead: scrubbing is pausing to look at frames, and each pause would zoom.
             _holdable = _target == MinimumThumb || _target == MaximumThumb;
@@ -226,6 +241,17 @@ namespace Telegram.Controls
             if (_holdable)
             {
                 ScheduleZoom();
+            }
+
+            if (_target == MiddleThumb2)
+            {
+                HeadDraggingChanged?.Invoke(this, true);
+            }
+
+            if (e.OriginalSource == MiddleThumb1)
+            {
+                Calculate(point.X, false);
+                Arrange();
             }
         }
 
@@ -281,6 +307,11 @@ namespace Telegram.Controls
             _toolTip.IsOpen = false;
 
             ZoomOut();
+
+            if (_target == MiddleThumb2)
+            {
+                HeadDraggingChanged?.Invoke(this, false);
+            }
         }
 
         private void ScheduleZoom()
@@ -401,7 +432,7 @@ namespace Telegram.Controls
             // pointer.
             var track = ActualWidth - THICKNESS * 2;
             var origin = _target == MiddleThumb2
-                ? THICKNESS / 2
+                ? THICKNESS - HEAD_WIDTH / 2
                 : _target == MaximumThumb
                 ? THICKNESS
                 : 0;
@@ -414,12 +445,6 @@ namespace Telegram.Controls
                 _minimum = value;
                 _value = _minimum;
             }
-            else if (_target == MiddleThumb1)
-            {
-                _minimum = value;
-                _maximum = value + _distance;
-                _value = _minimum;
-            }
             else if (_target == MiddleThumb2)
             {
                 _value = value;
@@ -428,6 +453,15 @@ namespace Telegram.Controls
             {
                 _maximum = value;
                 _value = _maximum;
+            }
+
+            if (_target == MiddleThumb2)
+            {
+                SetCover(_value);
+            }
+            else
+            {
+                ClampCover();
             }
 
             if (set)
@@ -452,6 +486,20 @@ namespace Telegram.Controls
             }
         }
 
+        private void ClampCover()
+        {
+            SetCover(Math.Clamp(_cover, Math.Min(_minimum, _maximum), _maximum));
+        }
+
+        private void SetCover(double cover)
+        {
+            if (_cover != cover)
+            {
+                _cover = cover;
+                CoverChanged?.Invoke(this, EventArgs.Empty);
+            }
+        }
+
         private void Arrange()
         {
             if (BackgroundMinimum == null)
@@ -470,7 +518,7 @@ namespace Telegram.Controls
             BackgroundMaximum.Margin = new Thickness((maximum * track) + THICKNESS, 0, 0, 0);
             MiddleThumb1.Margin = new Thickness(minimum * track, 0, (1 - maximum) * track, 0);
             MinimumThumb.Margin = new Thickness(minimum * track, 0, 0, 0);
-            MiddleThumb2.Margin = new Thickness(THICKNESS / 2 + value * track, 0, 0, 0);
+            MiddleThumb2.Margin = new Thickness(THICKNESS - HEAD_WIDTH / 2 + value * track, 0, 0, 0);
             MaximumThumb.Margin = new Thickness(THICKNESS + maximum * track, 0, 0, 0);
 
             _toolTip.Content = (_originalDuration * _value).ToDuration();

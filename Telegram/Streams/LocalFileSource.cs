@@ -9,7 +9,6 @@ using System;
 using Telegram.Common;
 using Telegram.Native.Media;
 using Telegram.Td.Api;
-using Windows.ApplicationModel;
 using Path = System.IO.Path;
 
 namespace Telegram.Streams
@@ -56,7 +55,7 @@ namespace Telegram.Streams
             switch (split[0])
             {
                 case "ms-appx:":
-                    split[0] = Package.Current.InstalledLocation.Path;
+                    split[0] = AppPaths.InstalledPath;
                     return Path.Combine(split);
                 default:
                     return uri;

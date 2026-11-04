@@ -53,42 +53,42 @@ namespace Telegram.ViewModels
 
             PowerSavingPolicy.Changed += OnPowerSavingChanged;
 
-            var calls = await ApplicationData.Current.LocalFolder.TryGetItemAsync("tgcalls.txt") as StorageFile;
+            var calls = await AppPaths.LocalFolder.TryGetItemAsync("tgcalls.txt") as StorageFile;
             if (calls != null)
             {
                 var basic = await calls.GetBasicPropertiesAsync();
                 LogCallsSize = basic.Size;
             }
 
-            var group = await ApplicationData.Current.LocalFolder.TryGetItemAsync("tgcalls_group.txt") as StorageFile;
+            var group = await AppPaths.LocalFolder.TryGetItemAsync("tgcalls_group.txt") as StorageFile;
             if (group != null)
             {
                 var basic = await group.GetBasicPropertiesAsync();
                 LogGroupCallsSize = basic.Size;
             }
 
-            var log = await ApplicationData.Current.LocalFolder.TryGetItemAsync("tdlib_log.txt") as StorageFile;
+            var log = await AppPaths.LocalFolder.TryGetItemAsync("tdlib_log.txt") as StorageFile;
             if (log != null)
             {
                 var basic = await log.GetBasicPropertiesAsync();
                 LogSize = basic.Size;
             }
 
-            var logOld = await ApplicationData.Current.LocalFolder.TryGetItemAsync("tdlib_log.txt.old") as StorageFile;
+            var logOld = await AppPaths.LocalFolder.TryGetItemAsync("tdlib_log.txt.old") as StorageFile;
             if (logOld != null)
             {
                 var basic = await logOld.GetBasicPropertiesAsync();
                 LogOldSize = basic.Size;
             }
 
-            var app = await ApplicationData.Current.LocalFolder.TryGetItemAsync(Logger.LogFileName) as StorageFile;
+            var app = await AppPaths.LocalFolder.TryGetItemAsync(Logger.LogFileName) as StorageFile;
             if (app != null)
             {
                 var basic = await app.GetBasicPropertiesAsync();
                 AppLogSize = basic.Size;
             }
 
-            var appOld = await ApplicationData.Current.LocalFolder.TryGetItemAsync(Logger.OldLogFileName) as StorageFile;
+            var appOld = await AppPaths.LocalFolder.TryGetItemAsync(Logger.OldLogFileName) as StorageFile;
             if (appOld != null)
             {
                 var basic = await appOld.GetBasicPropertiesAsync();
@@ -645,7 +645,7 @@ namespace Telegram.ViewModels
 
         private async void SendFile(string fileName, bool logs)
         {
-            var file = await ApplicationData.Current.LocalFolder.TryGetItemAsync(fileName) as StorageFile;
+            var file = await AppPaths.LocalFolder.TryGetItemAsync(fileName) as StorageFile;
             if (file != null)
             {
                 ChooseChatsConfiguration configuration = logs
@@ -676,7 +676,7 @@ namespace Telegram.ViewModels
 
             try
             {
-                var file = await ApplicationData.Current.LocalFolder.CreateFileAsync("video_info.txt", CreationCollisionOption.ReplaceExisting);
+                var file = await AppPaths.LocalFolder.CreateFileAsync("video_info.txt", CreationCollisionOption.ReplaceExisting);
 
                 await FileIO.WriteTextAsync(file, builder.ToString());
                 await ShowPopupAsync(new ChooseChatsPopup(), new ChooseChatsConfigurationPostMessage(new InputMessageDocument(new InputDocument(new InputFileLocal(file.Path), null, true), null)));
@@ -749,7 +749,11 @@ namespace Telegram.ViewModels
                 }
             }
 
+#if WINUI3
+            await Telegram.Compat.AppModel.RequestRestartAsync(string.Empty);
+#else
             await CoreApplication.RequestRestartAsync(string.Empty);
+#endif
         }
     }
 

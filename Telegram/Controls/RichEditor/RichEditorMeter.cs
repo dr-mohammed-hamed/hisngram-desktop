@@ -16,8 +16,6 @@ using Telegram.Common;
 using Telegram.Controls.Media;
 using Telegram.Native;
 using Telegram.Services;
-using Windows.Storage;
-using Windows.UI.Xaml;
 using Windows.UI.Xaml.Controls;
 using Windows.UI.Xaml.Controls.Primitives;
 
@@ -285,7 +283,7 @@ namespace Telegram.Controls.RichEditor
 
             try
             {
-                File.AppendAllText(Path.Combine(ApplicationData.Current.LocalFolder.Path, "editor-meter.txt"), text + Environment.NewLine);
+                File.AppendAllText(Path.Combine(AppPaths.LocalPath, "editor-meter.txt"), text + Environment.NewLine);
             }
             catch
             {

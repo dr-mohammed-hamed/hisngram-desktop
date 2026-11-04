@@ -45,7 +45,42 @@ namespace Telegram.Entities
         /// </summary>
         Animation,
 
-        Shape
+        Shape,
+
+        /// <summary>
+        /// A story's suggested reaction, which viewers draw from its area.
+        /// </summary>
+        Reaction,
+
+        /// <summary>
+        /// A story's weather, which viewers draw from its area.
+        /// </summary>
+        Weather,
+
+        /// <summary>
+        /// A story's link, drawn into the story, with an area over it that opens the link.
+        /// </summary>
+        Link,
+
+        /// <summary>
+        /// A story's venue, drawn into the story, with an area over it that opens the map.
+        /// </summary>
+        Location,
+
+        /// <summary>
+        /// A photo from the device, placed over a story like a sticker.
+        /// </summary>
+        Photo
+    }
+
+    /// <summary>
+    /// The fills a story widget can take, in the order a click cycles through them.
+    /// </summary>
+    public enum PaintWidgetStyle
+    {
+        Black,
+        Translucent,
+        White
     }
 
     public enum PaintShapeKind
@@ -106,7 +141,8 @@ namespace Telegram.Entities
         public float Rotation { get; set; }
 
         /// <summary>
-        /// Flipped by the person, which only a sticker can be.
+        /// Flipped by the person, which only a sticker or a reaction can be. A reaction's bubble
+        /// turns its tail to the other side, and the reaction itself stays as it is.
         /// </summary>
         public bool Mirror { get; set; }
 
@@ -119,6 +155,9 @@ namespace Telegram.Entities
 
         public string StickerRemoteId { get; set; }
 
+        /// <summary>
+        /// A sticker's, a GIF's or a photo's size, of which only the shape counts.
+        /// </summary>
         public int StickerWidth { get; set; }
 
         public int StickerHeight { get; set; }
@@ -177,6 +216,117 @@ namespace Telegram.Entities
         /// </summary>
         public float TextSize { get; set; } = 1;
 
+        /// <summary>
+        /// A reaction's emoji, or null for a custom emoji.
+        /// </summary>
+        public string ReactionEmoji { get; set; }
+
+        public long ReactionCustomEmojiId { get; set; }
+
+        /// <summary>
+        /// A reaction on a translucent black bubble rather than a white one.
+        /// </summary>
+        public bool ReactionDark { get; set; }
+
+        public ReactionType GetReactionType()
+        {
+            return ReactionCustomEmojiId != 0
+                ? new ReactionTypeCustomEmoji(ReactionCustomEmojiId)
+                : new ReactionTypeEmoji(ReactionEmoji);
+        }
+
+        public void SetReactionType(ReactionType reaction)
+        {
+            ReactionEmoji = (reaction as ReactionTypeEmoji)?.Emoji;
+            ReactionCustomEmojiId = (reaction as ReactionTypeCustomEmoji)?.CustomEmojiId ?? 0;
+        }
+
+        public PaintWidgetStyle WidgetStyle { get; set; }
+
+        /// <summary>
+        /// A widget's size as measured when it was placed, in its own units: a 240th of the image's
+        /// width at a scale of one.
+        /// </summary>
+        public Vector2 WidgetSize { get; set; }
+
+        public string WeatherEmoji { get; set; }
+
+        /// <summary>
+        /// In degrees Celsius.
+        /// </summary>
+        public double WeatherTemperature { get; set; }
+
+        public string LinkUrl { get; set; }
+
+        /// <summary>
+        /// Shown in place of the link, or null for the link itself.
+        /// </summary>
+        public string LinkName { get; set; }
+
+        /// <summary>
+        /// Shown as a card with the page's preview, rather than as a label. The preview is kept
+        /// here as it was when placed, so that drawing the story needs nothing fetched.
+        /// </summary>
+        public bool LinkHasPreview { get; set; }
+
+        public string LinkSiteName { get; set; }
+
+        public string LinkTitle { get; set; }
+
+        public string LinkDescription { get; set; }
+
+        /// <summary>
+        /// The preview's photo. Never serialized, as a sticker's file is not.
+        /// </summary>
+        [JsonIgnore]
+        public File LinkPhotoFile { get; set; }
+
+        public string LinkPhotoRemoteId { get; set; }
+
+        public int LinkPhotoWidth { get; set; }
+
+        public int LinkPhotoHeight { get; set; }
+
+        public bool LinkLargePhoto { get; set; }
+
+        /// <summary>
+        /// The link above the preview rather than under it.
+        /// </summary>
+        public bool LinkTextAbove { get; set; } = true;
+
+        /// <summary>
+        /// The card on a dark fill rather than a white one.
+        /// </summary>
+        public bool LinkDark { get; set; }
+
+        /// <summary>
+        /// The colour the preview's site name and bar take: the poster's own.
+        /// </summary>
+        public Color LinkAccentColor { get; set; }
+
+        /// <summary>
+        /// The venue's name.
+        /// </summary>
+        public string LocationTitle { get; set; }
+
+        public double LocationLatitude { get; set; }
+
+        public double LocationLongitude { get; set; }
+
+        /// <summary>
+        /// The venue bot's inline query that found the venue, and its result in it, which the
+        /// story area names it by.
+        /// </summary>
+        public long LocationQueryId { get; set; }
+
+        public string LocationResultId { get; set; }
+
+        /// <summary>
+        /// The photo's upright copy in the app's own folders, which the story is drawn from
+        /// whenever it is generated.
+        /// </summary>
+        public string PhotoPath { get; set; }
+
         public PaintEntity Clone()
         {
             return (PaintEntity)MemberwiseClone();
@@ -228,6 +378,11 @@ namespace Telegram.Entities
 
         public TimeSpan TrimStartTime { get; set; }
         public TimeSpan TrimStopTime { get; set; }
+
+        /// <summary>
+        /// A story video's cover, from the start of the video rather than of the trim.
+        /// </summary>
+        public TimeSpan CoverTime { get; set; }
 
         public bool IsEmpty
         {

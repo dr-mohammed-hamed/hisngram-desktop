@@ -14,7 +14,6 @@ using Telegram.Collections;
 using Telegram.Controls;
 using Telegram.Navigation;
 using Telegram.Views.Host;
-using Windows.Storage;
 using Windows.UI.Xaml.Media;
 
 namespace Telegram.Services
@@ -128,7 +127,7 @@ namespace Telegram.Services
 
         private IList<AvailableSession> GetSessionsToInitialize(out int nextId)
         {
-            var folders = Directory.GetDirectories(ApplicationData.Current.LocalFolder.Path);
+            var folders = Directory.GetDirectories(AppPaths.LocalPath);
 
             var toBeDeleted = new HashSet<string>();
             var toBeInitialized = new List<AvailableSession>();
@@ -355,7 +354,7 @@ namespace Telegram.Services
             {
                 try
                 {
-                    Directory.Delete(Path.Combine(ApplicationData.Current.LocalFolder.Path, $"{item.Id}"), true);
+                    Directory.Delete(Path.Combine(AppPaths.LocalPath, $"{item.Id}"), true);
                 }
                 catch { }
             });

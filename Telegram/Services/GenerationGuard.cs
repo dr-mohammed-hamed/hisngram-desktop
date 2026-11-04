@@ -10,7 +10,6 @@ using System.Collections.Generic;
 using System.IO;
 using System.Security.Cryptography;
 using System.Text;
-using Windows.Storage;
 
 namespace Telegram.Services
 {
@@ -31,7 +30,7 @@ namespace Telegram.Services
 
         private static string GetPath(string name)
         {
-            _folder ??= Path.Combine(ApplicationData.Current.LocalFolder.Path, "generations");
+            _folder ??= Path.Combine(AppPaths.LocalPath, "generations");
             return Path.Combine(_folder, name);
         }
 

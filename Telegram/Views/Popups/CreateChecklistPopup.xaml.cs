@@ -19,6 +19,7 @@ using Telegram.Td;
 using Telegram.Td.Api;
 using Telegram.ViewModels.Drawers;
 using Windows.ApplicationModel.DataTransfer;
+using Windows.UI.Composition;
 using Windows.UI.Xaml;
 using Windows.UI.Xaml.Controls;
 using Windows.UI.Xaml.Controls.Primitives;
@@ -34,7 +35,7 @@ namespace Telegram.Views.Popups
         }
     }
 
-    public sealed partial class CreateChecklistPopup : ContentPopup
+    public sealed partial class CreateChecklistPopup : ModalPopup
     {
         private readonly CreateChecklistViewModel _viewModel;
 
@@ -63,11 +64,6 @@ namespace Telegram.Views.Popups
             TitleText.DataContext = _viewModel;
             TitleText.MaxLength = (int)clientService.Options.ChecklistTitleLengthMax;
 
-            if (title != null)
-            {
-                TitleText.SetText(title);
-            }
-
             AddTask.DataContext = _viewModel;
             AddTask.MaxLength = (int)clientService.Options.ChecklistTaskTextLengthMax;
 
@@ -94,6 +90,7 @@ namespace Telegram.Views.Popups
             Items = new ObservableCollection<ChecklistTaskViewModel>();
             Items.CollectionChanged += Items_CollectionChanged;
 
+            // After Items: SetText raises ContentChanged at once, and its handler reads them.
             if (checklist != null)
             {
                 TitleText.SetText(checklist.Title);
@@ -110,6 +107,11 @@ namespace Telegram.Views.Popups
             }
             else
             {
+                if (title != null)
+                {
+                    TitleText.SetText(title);
+                }
+
                 Items.Add(new ChecklistTaskViewModel(string.Empty, false, false));
             }
 
@@ -199,7 +201,7 @@ namespace Telegram.Views.Popups
             condition = condition && Items.Count(x => !string.IsNullOrEmpty(x.Text.Text)) >= 1;
 
             IsPrimaryButtonEnabled = condition;
-            IsLightDismissEnabled = condition;
+            IsLightDismissEnabled = !condition;
         }
 
         public ObservableCollection<ChecklistTaskViewModel> Items { get; private set; }
@@ -352,7 +354,7 @@ namespace Telegram.Views.Popups
             visual.CenterPoint = new Vector3(16, 12, 0);
             sender.Visibility = Visibility.Visible;
 
-            var batch = BootStrapper.Current.Compositor.CreateScopedBatch(Windows.UI.Composition.CompositionBatchTypes.Animation);
+            var batch = BootStrapper.Current.Compositor.CreateScopedBatch(CompositionBatchTypes.Animation);
             batch.Completed += (s, args) =>
             {
                 visual.Opacity = newValue ? 1 : 0;
@@ -537,7 +539,7 @@ namespace Telegram.Views.Popups
             }
         }
 
-        private async void OnClosing(ContentDialog sender, ContentDialogClosingEventArgs args)
+        private async void OnClosing(ModalPopup sender, ModalPopupClosingEventArgs args)
         {
             if (args.Result != ContentDialogResult.Primary && !AreTheSame())
             {

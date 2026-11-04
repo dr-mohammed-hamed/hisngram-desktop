@@ -12,6 +12,7 @@ using System.Collections.Generic;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Linq;
+using System.Numerics;
 using System.Runtime.CompilerServices;
 using System.Threading;
 using System.Threading.Tasks;
@@ -22,9 +23,11 @@ using Telegram.Navigation;
 using Telegram.Streams;
 using Telegram.Td.Api;
 using Windows.Foundation;
+using Windows.Graphics;
 using Windows.Graphics.Imaging;
 using Windows.Storage;
 using Windows.Storage.Streams;
+using Windows.System;
 using Windows.UI;
 using Windows.UI.Composition;
 using Windows.UI.Xaml;
@@ -112,6 +115,11 @@ namespace Telegram.Controls
             if (ResizeMode != AnimatedImageResizeMode.None)
             {
                 Load();
+            }
+
+            if (_frameRotation != 0)
+            {
+                UpdateRotation(_imageBrush);
             }
         }
 
@@ -591,6 +599,13 @@ namespace Telegram.Controls
                         _presenter = AnimatedImageLoader.GetOrCreate(XamlRoot, presentation);
                     }
 
+                    // CleanOnSourceChanged keeps the frame only for a new presenter to replace.
+                    if (_presenter == null)
+                    {
+                        LayoutRoot.Background = null;
+                        Show(null);
+                    }
+
                     if (_presenter != null)
                     {
                         _presenter.LoopCompleted += OnLoopCompleted;
@@ -688,22 +703,25 @@ namespace Telegram.Controls
             Paused?.Invoke(this, e);
         }
 
-        // The frame comes from a composition surface the presenter draws into off the UI thread,
-        // painted as this element's background - no child visual, so no composition node of its own.
-        // TODO: share these on the presenter, keyed by stretch and tint, as the ImageBrush was before
-        // the tint moved into the brush: a XamlCompositionBrushBase can back any number of elements.
-        private AnimatedImageSurfaceBrush _surfaceBrush;
-        private AnimatedImageSurface _shown;
+        // The frame is the presenter's bitmap, painted as this element's background through a brush
+        // of its own, so that each image keeps its own Stretch.
+        private ImageBrush _imageBrush;
+        private AnimatedImageBitmap _shown;
 
-        // A null surface is the presenter letting go of this image.
-        internal void Invalidate(AnimatedImageSurface surface, IBuffer frame, int pixelWidth, int pixelHeight)
+        // Fixed for the presentation, and kept for the rotation, which follows the element's size.
+        private int _frameWidth;
+        private int _frameHeight;
+        private int _frameRotation;
+
+        // A null bitmap is the presenter letting go of this image.
+        internal void Invalidate(AnimatedImageBitmap bitmap, int pixelWidth, int pixelHeight, int rotation)
         {
             if (IsDisconnected)
             {
                 return;
             }
 
-            if (surface == null)
+            if (bitmap == null)
             {
                 if (CleanOnSourceChanged)
                 {
@@ -714,17 +732,41 @@ namespace Telegram.Controls
                 return;
             }
 
-            if (!Show(surface))
+            if (!Show(bitmap))
             {
                 return;
             }
 
-            _surfaceBrush ??= new AnimatedImageSurfaceBrush();
-            _surfaceBrush.Update(surface.Surface, Stretch);
-            _surfaceBrush.TintColor = GetTintColor();
-            _surfaceBrush.SetEffect(_effect, _effectColor, _effectBlur);
+            _frameWidth = pixelWidth;
+            _frameHeight = pixelHeight;
+            _frameRotation = rotation;
 
-            LayoutRoot.Background = _surfaceBrush;
+            _imageBrush ??= new ImageBrush
+            {
+                AlignmentX = AlignmentX.Center,
+                AlignmentY = AlignmentY.Center
+            };
+
+            _imageBrush.ImageSource = bitmap.Bitmap;
+
+            if (rotation != 0)
+            {
+                _imageBrush.Transform = new CompositeTransform
+                {
+                    Rotation = rotation
+                };
+            }
+            else
+            {
+                _imageBrush.Transform = null;
+            }
+
+            // Turned, the transform scales the frame itself, and a Stretch would scale it again.
+            _imageBrush.Stretch = UpdateRotation(_imageBrush)
+                ? Stretch.None
+                : Stretch;
+
+            LayoutRoot.Background = _imageBrush;
 
             if (_clean)
             {
@@ -736,54 +778,67 @@ namespace Telegram.Controls
 
                 if (DominantColor is SolidColorBrush dominantColor)
                 {
-                    dominantColor.Color = GetDominantColor(frame, pixelWidth, pixelHeight);
+                    dominantColor.Color = GetDominantColor(bitmap.Bitmap.PixelBuffer, pixelWidth, pixelHeight);
                 }
 
                 Ready?.Invoke(this, EventArgs.Empty);
+
+                if (ReplacementColor != null)
+                {
+                    ReplacementColorChanged(true);
+                }
             }
         }
 
-        // Holds a reference on the surface on screen, so that it outlives its presenter for as long
+        // Holds a reference on the bitmap on screen, so that it outlives its presenter for as long
         // as this keeps showing it: with CleanOnSourceChanged off, until the next source draws.
-        private bool Show(AnimatedImageSurface surface)
+        private bool Show(AnimatedImageBitmap bitmap)
         {
-            if (_shown == surface)
+            if (_shown == bitmap)
             {
                 return true;
             }
 
-            if (surface != null && !surface.TryAddRef())
+            if (bitmap != null && !bitmap.TryAddRef())
             {
                 return false;
             }
 
             _shown?.Release();
-            _shown = surface;
+            _shown = bitmap;
             return true;
         }
 
-        private AnimatedImageEffect _effect;
-        private Color _effectColor;
-        private float _effectBlur;
-
-        /// <summary>
-        /// Draws the frame through an effect rather than as it is. Set from code; the image
-        /// applies it from its next frame, or at once if it is showing one.
-        /// </summary>
-        public void SetEffect(AnimatedImageEffect effect, Color color, float blur)
+        private bool UpdateRotation(ImageBrush brush)
         {
-            _effect = effect;
-            _effectColor = color;
-            _effectBlur = blur;
+            if (_frameWidth == 0 || _frameHeight == 0 || brush?.Transform is not CompositeTransform composite)
+            {
+                return false;
+            }
 
-            _surfaceBrush?.SetEffect(effect, color, blur);
-        }
+            double pixelWidth;
+            double pixelHeight;
 
-        private Color? GetTintColor()
-        {
-            return ReplacementColor is SolidColorBrush tint && _presenter?.Presentation.Source.NeedsRepainting is true
-                ? tint.Color
-                : null;
+            if (_frameRotation is 90 or 270)
+            {
+                pixelWidth = _frameHeight;
+                pixelHeight = _frameWidth;
+            }
+            else
+            {
+                pixelWidth = _frameWidth;
+                pixelHeight = _frameHeight;
+            }
+
+            var scale = Math.Max(ActualWidth / pixelWidth, ActualHeight / pixelHeight);
+
+            composite.ScaleX = scale;
+            composite.ScaleY = scale;
+
+            composite.CenterX = ActualWidth / 2;
+            composite.CenterY = ActualHeight / 2;
+
+            return true;
         }
 
         private unsafe Color GetDominantColor(IBuffer frame, int width, int height)
@@ -868,6 +923,9 @@ namespace Telegram.Controls
         private bool _needsBrushUpdate;
         private long _replacementColorToken;
 
+        private Color _replacementColor;
+        private CompositionEffectBrush _effectBrush;
+
         // Implemented as Brush so that we can receive Color changed updates
         public Brush ReplacementColor
         {
@@ -901,7 +959,7 @@ namespace Telegram.Controls
 
         protected void ReplacementColorChanged(bool fast = false)
         {
-            if (_needsBrushUpdate || (_presenter?.Presentation.Source.NeedsRepainting is not true && _surfaceBrush?.TintColor == null))
+            if (_needsBrushUpdate || (_presenter?.Presentation.Source.NeedsRepainting is not true && _effectBrush == null))
             {
                 return;
             }
@@ -919,9 +977,92 @@ namespace Telegram.Controls
         {
             _needsBrushUpdate = false;
 
-            if (_surfaceBrush != null)
+            if (LayoutRoot == null)
             {
-                _surfaceBrush.TintColor = GetTintColor();
+                return;
+            }
+
+            if (ReplacementColor is not SolidColorBrush replacement || _presenter?.Presentation.Source.NeedsRepainting is not true)
+            {
+                if (_effectBrush != null)
+                {
+                    LayoutRoot.Opacity = 1;
+                    ElementCompositionPreview.SetElementChildVisual(this, null);
+                }
+
+                _effectBrush = null;
+                return;
+            }
+
+            _replacementColor = replacement.Color;
+
+            if (_effectBrush != null)
+            {
+                try
+                {
+                    _effectBrush.Properties.InsertColor("Tint.Color", replacement.Color);
+                    return;
+                }
+                catch (Exception ex)
+                {
+                    // If it throws, let's rebuild the brush
+                    Logger.Exception(ex);
+                }
+            }
+
+            try
+            {
+                var compositor = BootStrapper.Current.Compositor;
+
+                // Keeps the source's alpha and replaces its colour channels with the ReplacementColor's
+                // RGB, or shows it as it is when the ReplacementColor is transparent.
+                var colorMatrixEffect = new ColorMatrixEffect();
+                colorMatrixEffect.Source = new CompositionEffectSourceParameter("Source");
+                var colorMatrix = new Matrix5x4();
+
+                if (_replacementColor.A != 0)
+                {
+                    colorMatrix.M51 = colorMatrix.M52 = colorMatrix.M53 = colorMatrix.M44 = 1;
+                }
+                else
+                {
+                    colorMatrix.M11 = colorMatrix.M22 = colorMatrix.M33 = colorMatrix.M44 = 1;
+                }
+
+                colorMatrixEffect.ColorMatrix = colorMatrix;
+
+                var tintEffect = new TintEffect();
+                tintEffect.Name = "Tint";
+                tintEffect.Source = colorMatrixEffect;
+                tintEffect.Color = _replacementColor;
+
+                var effectFactory = compositor.CreateEffectFactory(tintEffect, new[] { "Tint.Color" });
+
+                var actualSize = new Vector2((float)FrameSize.Width, (float)FrameSize.Height);
+
+                // The element's own visual, through the effect, shown in its place.
+                var surfaceBrush = compositor.CreateSurfaceBrush();
+                surfaceBrush.Stretch = CompositionStretch.None;
+                var surface = compositor.CreateVisualSurface();
+
+                surface.SourceVisual = ElementComposition.GetElementVisual(LayoutRoot);
+                surface.SourceOffset = Vector2.Zero;
+                surface.SourceSize = actualSize;
+                surfaceBrush.Surface = surface;
+
+                _effectBrush = effectFactory.CreateBrush();
+                _effectBrush.SetSourceParameter("Source", surfaceBrush);
+
+                var visual = compositor.CreateSpriteVisual();
+                visual.Size = actualSize;
+                visual.Brush = _effectBrush;
+
+                LayoutRoot.Opacity = 0;
+                ElementCompositionPreview.SetElementChildVisual(this, visual);
+            }
+            catch (Exception ex)
+            {
+                Logger.Exception(ex);
             }
         }
 
@@ -1061,14 +1202,12 @@ namespace Telegram.Controls
             _images.Add(canvas);
             LoadImpl();
 
-            // The buffer is read only to sample the dominant colour from it, never held: it is
-            // recycled between the flusher and the worker queue, which is why Dispose swaps it.
             var task = Volatile.Read(ref _task);
-            var surface = Volatile.Read(ref _surface);
+            var bitmap = Volatile.Read(ref _bitmap);
 
-            if (_dirty && task != null && surface != null)
+            if (_dirty && task != null && bitmap != null)
             {
-                canvas.Invalidate(surface, Volatile.Read(ref _foregroundPrev), task.PixelWidth, task.PixelHeight);
+                canvas.Invalidate(bitmap, task.PixelWidth, task.PixelHeight, task.Rotation);
             }
         }
 
@@ -1077,7 +1216,7 @@ namespace Telegram.Controls
             _images.Remove(canvas);
             UnloadImpl(playing);
 
-            canvas.Invalidate(null, null, 0, 0);
+            canvas.Invalidate(null, 0, 0, 0);
         }
 
         private void LoadImpl()
@@ -1175,14 +1314,12 @@ namespace Telegram.Controls
         {
             PlayImpl();
 
-            // The buffer is read only to sample the dominant colour from it, never held: it is
-            // recycled between the flusher and the worker queue, which is why Dispose swaps it.
             var task = Volatile.Read(ref _task);
-            var surface = Volatile.Read(ref _surface);
+            var bitmap = Volatile.Read(ref _bitmap);
 
-            if (_dirty && task != null && surface != null)
+            if (_dirty && task != null && bitmap != null)
             {
-                canvas.Invalidate(surface, Volatile.Read(ref _foregroundPrev), task.PixelWidth, task.PixelHeight);
+                canvas.Invalidate(bitmap, task.PixelWidth, task.PixelHeight, task.Rotation);
             }
         }
 
@@ -1334,141 +1471,55 @@ namespace Telegram.Controls
 
         #region Resources
 
-        private IBuffer _foregroundPrev;
         private IBuffer _foregroundNext;
         private IBuffer _backgroundNext;
 
-        // The pair the three above pass around, held apart so that both go back to the pool
-        // whichever of them each one happens to be in.
-        private IBuffer _buffer1;
-        private IBuffer _buffer2;
+        // The one decode buffer, which the two above pass between the worker and the flush, held
+        // apart so that it goes back to the pool whichever of them it happens to be in. One is
+        // enough because the frame on screen is the bitmap's own copy: the worker decodes the next
+        // one while it shows.
+        private IBuffer _buffer;
 
-        private AnimatedImageSurface _surface;
-        private volatile bool _surfaceShown;
-        private int _surfaceUpdatePending;
-        private int _surfaceCreatePending;
-        private int _redraw;
+        private AnimatedImageBitmap _bitmap;
+        private volatile bool _bitmapShown;
 
-        // On the flusher's thread, never concurrently with another presenter of the same window:
-        // the composition device takes one drawing session at a time, and a second BeginDraw while
-        // one is open fails - which lost the only frame a still sticker ever draws.
-        // Returns false when the frame has to be drawn again later.
-        internal bool FlushFrame()
+        // On the UI thread, from the frame loop's tick, because the bitmap belongs to it.
+        // Returns false when the frame has to be drawn again later; drawn says whether anything was.
+        internal bool FlushFrame(ref bool drawn)
         {
-            var surface = Volatile.Read(ref _surface);
             var next = Interlocked.Exchange(ref _foregroundNext, null);
-
             if (next == null)
             {
-                // A replaced device takes the surface's contents with it, and a still has no next
-                // frame that would put them back.
-                if (Interlocked.Exchange(ref _redraw, 0) == 1 && surface != null && _foregroundPrev != null && !_disposed)
-                {
-                    if (!surface.Frame.Draw(_foregroundPrev))
-                    {
-                        Volatile.Write(ref _redraw, 1);
-                        return false;
-                    }
-                }
-
                 return true;
             }
 
-            Volatile.Write(ref _redraw, 0);
+            var bitmap = Volatile.Read(ref _bitmap);
 
-            if (_disposed)
+            if (_disposed || bitmap == null)
             {
                 Interlocked.Exchange(ref _backgroundNext, next);
                 return true;
             }
 
-            if (surface == null)
+            bitmap.Write(next);
+            Interlocked.Exchange(ref _backgroundNext, next);
+
+            // Not for the bitmap, which XAML takes on its next frame, but for the clock: it stops
+            // while commits go unconfirmed, and that is what stops decoding in a minimized window.
+            drawn = true;
+
+            if (!_bitmapShown || PositionChanged != null)
             {
-                // Creating it failed, which it does while the device is being replaced. The frame
-                // waits for one, unless the worker has already published a newer one.
-                if (Interlocked.CompareExchange(ref _foregroundNext, next, null) != null)
-                {
-                    Interlocked.Exchange(ref _backgroundNext, next);
-                }
-
-                if (Interlocked.Exchange(ref _surfaceCreatePending, 1) == 0)
-                {
-                    _dispatcherQueue.TryEnqueue(CreateSurface);
-                }
-
-                return true;
-            }
-
-            if (!surface.Frame.Draw(next))
-            {
-                if (_disposed || Volatile.Read(ref _surface) == null)
-                {
-                    return true;
-                }
-
-                // Put back unless the worker has already published a newer one.
-                if (Interlocked.CompareExchange(ref _foregroundNext, next, null) != null)
-                {
-                    Interlocked.Exchange(ref _backgroundNext, next);
-                }
-
-                return false;
-            }
-
-            if (_foregroundPrev != null)
-            {
-                Interlocked.Exchange(ref _backgroundNext, _foregroundPrev);
-            }
-
-            _foregroundPrev = next;
-
-            if (!_surfaceShown || PositionChanged != null)
-            {
-                RequestSurfaceUpdate();
+                BitmapUpdated();
             }
 
             return true;
         }
 
-        // From the loader, on whichever thread the device was replaced.
-        internal void Redraw()
+        private void BitmapUpdated()
         {
-            Volatile.Write(ref _redraw, 1);
-            _loader.Flusher.Request(this);
-        }
-
-        private void CreateSurface()
-        {
-            Volatile.Write(ref _surfaceCreatePending, 0);
-
-            var task = Volatile.Read(ref _task);
-            if (task == null || _disposed || _surface != null)
-            {
-                return;
-            }
-
-            var frame = _loader.Device.CreateFrameSurface(_loader.GraphicsDevice, task.PixelWidth, task.PixelHeight, task.Rotation);
-            if (frame != null)
-            {
-                Volatile.Write(ref _surface, new AnimatedImageSurface(frame));
-                _loader.Flusher.Request(this);
-            }
-        }
-
-        private void RequestSurfaceUpdate()
-        {
-            if (Interlocked.Exchange(ref _surfaceUpdatePending, 1) == 0)
-            {
-                _dispatcherQueue.TryEnqueue(SurfaceUpdated);
-            }
-        }
-
-        private void SurfaceUpdated()
-        {
-            Volatile.Write(ref _surfaceUpdatePending, 0);
-
-            var surface = Volatile.Read(ref _surface);
-            if (surface == null || _disposed)
+            var bitmap = Volatile.Read(ref _bitmap);
+            if (bitmap == null || _disposed)
             {
                 return;
             }
@@ -1476,15 +1527,14 @@ namespace Telegram.Controls
             if (_dirty is false)
             {
                 var task = Volatile.Read(ref _task);
-                var frame = Volatile.Read(ref _foregroundPrev);
 
                 foreach (var image in _images)
                 {
-                    image.Invalidate(surface, frame, task?.PixelWidth ?? 0, task?.PixelHeight ?? 0);
+                    image.Invalidate(bitmap, task?.PixelWidth ?? 0, task?.PixelHeight ?? 0, task?.Rotation ?? 0);
                 }
 
                 _dirty = true;
-                _surfaceShown = true;
+                _bitmapShown = true;
             }
 
             var position = Volatile.Read(ref _nextPosition);
@@ -1510,19 +1560,12 @@ namespace Telegram.Controls
             var width = task.PixelWidth;
             var height = task.PixelHeight;
 
-            _buffer1 = _loader.Buffers.Rent(width, height);
-            _buffer2 = _loader.Buffers.Rent(width, height);
+            _buffer = _loader.Buffers.Rent(width, height);
+            _backgroundNext = _buffer;
 
-            _foregroundPrev = _buffer1;
-            _backgroundNext = _buffer2;
-
-            if (_surface == null)
+            if (_bitmap == null)
             {
-                var frame = _loader.Device.CreateFrameSurface(_loader.GraphicsDevice, width, height, task.Rotation);
-                if (frame != null)
-                {
-                    Volatile.Write(ref _surface, new AnimatedImageSurface(frame));
-                }
+                Volatile.Write(ref _bitmap, new AnimatedImageBitmap(_loader.Bitmaps, width, height));
             }
 
             _activated = _loader.Window.IsActive;
@@ -1731,9 +1774,9 @@ namespace Telegram.Controls
         }
 
         /// <summary>
-        /// Shuts the gate, and closes the task once nobody is inside a frame. Called by
-        /// <see cref="Dispose"/> and by the last borrow to end, whichever happens second, so
-        /// exactly one of them does the work.
+        /// Shuts the gate, and closes the task and lets go of the buffers once nobody is inside a
+        /// frame. Called by <see cref="Dispose"/> and by the last borrow to end, whichever happens
+        /// second, so exactly one of them does the work.
         /// </summary>
         private void DisposeTask()
         {
@@ -1761,6 +1804,11 @@ namespace Telegram.Controls
         private void CloseTask()
         {
             Interlocked.Exchange(ref _task, null)?.Dispose();
+
+            // Here and not in Dispose: a render still inside the gate is writing into one of the
+            // buffers, and given back any earlier it would be rented by another presenter, or
+            // freed by the pool, underneath that render.
+            ReleaseVisual();
         }
 
         private bool NextFrame(IBuffer frame, long time)
@@ -1864,11 +1912,8 @@ namespace Telegram.Controls
 
             DisposeTask();
 
-            Interlocked.Exchange(ref _foregroundPrev, null);
             Interlocked.Exchange(ref _foregroundNext, null);
             Interlocked.Exchange(ref _backgroundNext, null);
-
-            ReleaseVisual();
 
             _loader.Activated -= OnActivated;
             _loader.PopupActivated -= OnActivated;
@@ -1876,19 +1921,19 @@ namespace Telegram.Controls
         }
 
         /// <summary>
-        /// The half of teardown that belongs to the UI thread. Dispose runs on either thread - the
-        /// scheduler one whenever UnloadImpl deferred while ticking, which is most of the time - and
-        /// the pool lives on the UI thread, so the buffers are posted back to it.
+        /// The half of teardown that belongs to the UI thread. CloseTask runs on whichever thread
+        /// closes the gate last - the UI thread, the scheduler one whenever UnloadImpl deferred
+        /// while ticking, or a decode that was still inside a frame - and both pools live on the UI
+        /// thread, so the buffer and the bitmap are posted back to it.
         /// </summary>
         private void ReleaseVisual()
         {
-            var first = Interlocked.Exchange(ref _buffer1, null);
-            var second = Interlocked.Exchange(ref _buffer2, null);
+            var buffer = Interlocked.Exchange(ref _buffer, null);
+            var bitmap = Interlocked.Exchange(ref _bitmap, null);
 
-            Interlocked.Exchange(ref _surface, null)?.Release();
-            _surfaceShown = false;
+            _bitmapShown = false;
 
-            if (first == null && second == null)
+            if (buffer == null && bitmap == null)
             {
                 return;
             }
@@ -1897,65 +1942,74 @@ namespace Telegram.Controls
 
             if (_dispatcherQueue.HasThreadAccess)
             {
-                ReleaseBuffers(pool, first, second);
+                ReleaseVisual(pool, buffer, bitmap);
             }
             else
             {
-                // A failed enqueue means the dispatcher is going away, and the pool lives on it -
+                // A failed enqueue means the dispatcher is going away, and both pools live on it -
                 // there is nothing left to return them to.
-                _dispatcherQueue.TryEnqueue(() => ReleaseBuffers(pool, first, second));
+                _dispatcherQueue.TryEnqueue(() => ReleaseVisual(pool, buffer, bitmap));
             }
         }
 
-        private static void ReleaseBuffers(AnimatedImageLoader.BufferRecyclePool pool, IBuffer first, IBuffer second)
+        private static void ReleaseVisual(AnimatedImageLoader.BufferRecyclePool pool, IBuffer buffer, AnimatedImageBitmap bitmap)
         {
-            pool.Return(first);
-            pool.Return(second);
+            bitmap?.Release();
+            pool.Return(buffer);
         }
     }
 
     /// <summary>
-    /// The surface a presenter draws into, shared with the images showing it. The last of them to
-    /// let go closes it, so an image that keeps its frame across a source change does not go blank
-    /// while the next source loads, and nothing waits for the collector to free it.
+    /// The bitmap a presenter copies its frames into, shared with the images showing it. The last
+    /// of them to let go returns it to the pool, so an image that keeps its frame across a source
+    /// change does not go blank while the next source loads. UI thread only, like the bitmap.
     /// </summary>
-    public sealed partial class AnimatedImageSurface
+    public sealed unsafe partial class AnimatedImageBitmap
     {
+        private readonly AnimatedImageLoader.BitmapRecyclePool _pool;
+
+        // Fixed for the bitmap's lifetime, so taken once rather than on every frame.
+        private readonly byte* _pixels;
+        private readonly int _length;
+
         private int _references = 1;
 
-        public AnimatedImageSurface(FrameSurface frame)
+        public AnimatedImageBitmap(AnimatedImageLoader.BitmapRecyclePool pool, int width, int height)
         {
-            Frame = frame;
-            Surface = frame.Surface;
+            _pool = pool;
+            _length = width * height * 4;
+
+            Bitmap = pool.Rent(width, height);
+            Bitmap.Buffer(out _pixels);
         }
 
-        public FrameSurface Frame { get; }
+        public WriteableBitmap Bitmap { get; }
 
-        public CompositionDrawingSurface Surface { get; }
+        // The frame may be longer than the bitmap: the buffer pool hands out any that is long enough.
+        public void Write(IBuffer frame)
+        {
+            frame.Buffer(out byte* source);
+            System.Buffer.MemoryCopy(source, _pixels, _length, _length);
+
+            Bitmap.Invalidate();
+        }
 
         public bool TryAddRef()
         {
-            int references;
-
-            do
+            if (_references == 0)
             {
-                references = Volatile.Read(ref _references);
-
-                if (references == 0)
-                {
-                    return false;
-                }
+                return false;
             }
-            while (Interlocked.CompareExchange(ref _references, references + 1, references) != references);
 
+            _references++;
             return true;
         }
 
         public void Release()
         {
-            if (Interlocked.Decrement(ref _references) == 0)
+            if (--_references == 0)
             {
-                Frame.Dispose();
+                _pool.Return(Bitmap);
             }
         }
     }
@@ -2237,6 +2291,11 @@ namespace Telegram.Controls
         public override void Dispose()
         {
             _animation.Dispose();
+
+            if (_presentation.Source is RemoteFileSource remote)
+            {
+                remote.Close();
+            }
         }
     }
 
@@ -2651,267 +2710,11 @@ namespace Telegram.Controls
 
     public record AnimatedImagePresentation(AnimatedImageSource Source, int PixelWidth, int PixelHeight, double RasterizationScale, bool LimitFps, int LoopCount, bool AutoPlay, bool IsCachingEnabled, AnimatedImageResizeMode ResizeMode, bool IsPopup);
 
-    /// <summary>
-    /// What an AnimatedImage can draw its frame through.
-    /// </summary>
-    public enum AnimatedImageEffect
-    {
-        None,
-
-        // The art's shape in one colour, blurred.
-        Silhouette
-    }
-
-    /// <summary>
-    /// Paints a presenter's composition surface as a XAML brush, optionally recoloured. The tint is
-    /// an effect over the surface itself: a colour matrix that keeps only the alpha, then a tint.
-    /// </summary>
-    public sealed partial class AnimatedImageSurfaceBrush : XamlCompositionBrushBase
-    {
-        private CompositionDrawingSurface _surface;
-        private CompositionStretch _stretch = CompositionStretch.Uniform;
-        private Color? _tintColor;
-
-        private AnimatedImageEffect _effect;
-        private Color _effectColor;
-        private float _effectBlur;
-        private CompositionEffectBrush _customBrush;
-
-        [ThreadStatic]
-        private static CompositionEffectFactory _silhouetteFactory;
-
-        private CompositionSurfaceBrush _surfaceBrush;
-        private CompositionEffectBrush _effectBrush;
-        private bool _effectOpaque;
-
-        // Per view thread, like the compositor they belong to.
-        [ThreadStatic]
-        private static CompositionEffectFactory _opaqueFactory;
-        [ThreadStatic]
-        private static CompositionEffectFactory _identityFactory;
-
-        public void Update(CompositionDrawingSurface surface, Stretch stretch)
-        {
-            _surface = surface;
-            _stretch = stretch switch
-            {
-                Stretch.None => CompositionStretch.None,
-                Stretch.Fill => CompositionStretch.Fill,
-                Stretch.UniformToFill => CompositionStretch.UniformToFill,
-                _ => CompositionStretch.Uniform
-            };
-
-            if (_surfaceBrush != null)
-            {
-                _surfaceBrush.Surface = surface;
-                _surfaceBrush.Stretch = _stretch;
-            }
-        }
-
-        public Color? TintColor
-        {
-            get => _tintColor;
-            set
-            {
-                if (_tintColor == value)
-                {
-                    return;
-                }
-
-                _tintColor = value;
-
-                if (_surfaceBrush != null)
-                {
-                    Rebuild();
-                }
-            }
-        }
-
-        public void SetEffect(AnimatedImageEffect effect, Color color, float blur)
-        {
-            if (_effect == effect && _effectColor == color && _effectBlur == blur)
-            {
-                return;
-            }
-
-            var kind = _effect != effect;
-
-            _effect = effect;
-            _effectColor = color;
-            _effectBlur = blur;
-
-            if (_surfaceBrush == null)
-            {
-                return;
-            }
-
-            if (kind)
-            {
-                Rebuild();
-            }
-            else if (_customBrush != null)
-            {
-                // The same graph with new numbers: a size change moves the blur every frame a
-                // sticker is resized, which must not rebuild the brush.
-                _customBrush.Properties.InsertScalar("Blur.BlurAmount", blur);
-
-                if (effect == AnimatedImageEffect.Silhouette)
-                {
-                    _customBrush.Properties.InsertColor("Tint.Color", color);
-                }
-            }
-        }
-
-        protected override void OnConnected()
-        {
-            Rebuild();
-        }
-
-        protected override void OnDisconnected()
-        {
-            CompositionBrush = null;
-
-            _customBrush?.Dispose();
-            _customBrush = null;
-
-            _effectBrush?.Dispose();
-            _effectBrush = null;
-
-            _surfaceBrush?.Dispose();
-            _surfaceBrush = null;
-        }
-
-        private void Rebuild()
-        {
-            if (_surface == null)
-            {
-                return;
-            }
-
-            var compositor = _surface.Compositor;
-
-            if (_surfaceBrush == null)
-            {
-                _surfaceBrush = compositor.CreateSurfaceBrush(_surface);
-                _surfaceBrush.Stretch = _stretch;
-            }
-
-            if (_effect != AnimatedImageEffect.None)
-            {
-                _customBrush?.Dispose();
-                _customBrush = GetSilhouetteFactory(compositor).CreateBrush();
-                _customBrush.SetSourceParameter("Source", _surfaceBrush);
-                _customBrush.Properties.InsertScalar("Blur.BlurAmount", _effectBlur);
-                _customBrush.Properties.InsertColor("Tint.Color", _effectColor);
-
-                CompositionBrush = _customBrush;
-                return;
-            }
-
-            _customBrush?.Dispose();
-            _customBrush = null;
-
-            if (_tintColor is not Color tint)
-            {
-                _effectBrush?.Dispose();
-                _effectBrush = null;
-
-                CompositionBrush = _surfaceBrush;
-                return;
-            }
-
-            // A transparent replacement keeps the original colours, as in UpdateBrush.
-            var opaque = tint.A != 0;
-
-            if (_effectBrush == null || _effectOpaque != opaque)
-            {
-                _effectBrush?.Dispose();
-                _effectBrush = GetFactory(compositor, opaque).CreateBrush();
-                _effectBrush.SetSourceParameter("Source", _surfaceBrush);
-                _effectOpaque = opaque;
-            }
-
-            _effectBrush.Properties.InsertColor("Tint.Color", tint);
-            CompositionBrush = _effectBrush;
-        }
-
-        private static CompositionEffectFactory GetSilhouetteFactory(Compositor compositor)
-        {
-            if (_silhouetteFactory != null)
-            {
-                return _silhouetteFactory;
-            }
-
-            // The coverage in white: colour from the offsets, alpha kept.
-            var white = new Matrix5x4 { M51 = 1, M52 = 1, M53 = 1, M44 = 1 };
-
-            var silhouette = new GaussianBlurEffect
-            {
-                Name = "Blur",
-                BorderMode = EffectBorderMode.Soft,
-                Source = new TintEffect
-                {
-                    Name = "Tint",
-                    Source = new ColorMatrixEffect
-                    {
-                        Source = new CompositionEffectSourceParameter("Source"),
-                        ColorMatrix = white
-                    }
-                }
-            };
-
-            return _silhouetteFactory = compositor.CreateEffectFactory(silhouette, new[] { "Blur.BlurAmount", "Tint.Color" });
-        }
-
-        private static CompositionEffectFactory GetFactory(Compositor compositor, bool opaque)
-        {
-            var factory = opaque ? _opaqueFactory : _identityFactory;
-
-            if (factory == null)
-            {
-                var colorMatrix = new Matrix5x4();
-
-                if (opaque)
-                {
-                    colorMatrix.M51 = colorMatrix.M52 = colorMatrix.M53 = colorMatrix.M44 = 1;
-                }
-                else
-                {
-                    colorMatrix.M11 = colorMatrix.M22 = colorMatrix.M33 = colorMatrix.M44 = 1;
-                }
-
-                var effect = new TintEffect
-                {
-                    Name = "Tint",
-                    Source = new ColorMatrixEffect
-                    {
-                        Source = new CompositionEffectSourceParameter("Source"),
-                        ColorMatrix = colorMatrix
-                    }
-                };
-
-                factory = compositor.CreateEffectFactory(effect, new[] { "Tint.Color" });
-
-                if (opaque)
-                {
-                    _opaqueFactory = factory;
-                }
-                else
-                {
-                    _identityFactory = factory;
-                }
-            }
-
-            return factory;
-        }
-    }
-
     public partial class AnimatedImageLoader
     {
         private readonly DispatcherQueue _dispatcherQueue;
         private readonly WindowContext _window;
         private readonly Direct2DDevice _device;
-        private readonly CompositionGraphicsDevice _graphicsDevice;
 
         public WindowContext Window => _window;
 
@@ -2929,59 +2732,74 @@ namespace Telegram.Controls
             _dispatcherQueue = DispatcherQueue.GetForCurrentThread();
             _window = window;
 
-            // Taken here because Direct2D.Current is per view thread, and frames are drawn on the
-            // flusher's, which has none.
+            // Taken here because Direct2D.Current is per view thread, and the clock's thread has none.
             _device = Direct2D.Current;
-            Flusher = new FrameFlusher(Device);
 
-            // Not the view's own: the flusher draws from its thread, and a BeginDraw that overlaps
-            // one of the UI thread's on the same graphics device fails.
-            _graphicsDevice = Device.CreateGraphicsDevice();
-            _graphicsDevice.RenderingDeviceReplaced += OnRenderingDeviceReplaced;
+            Flusher = new FrameFlusher(Device, BootStrapper.Current.Compositor, _dispatcherQueue);
 
             Debug.Assert(_dispatcherQueue != null);
         }
 
         public FrameFlusher Flusher { get; }
 
-        public CompositionGraphicsDevice GraphicsDevice => _graphicsDevice;
-
-        private void OnRenderingDeviceReplaced(CompositionGraphicsDevice sender, RenderingDeviceReplacedEventArgs args)
+        /// <summary>
+        /// The frame clock of the window <paramref name="xamlRoot"/> is in, for anything else that
+        /// draws per frame on the UI thread. Null outside a window.
+        /// </summary>
+        public static FrameFlusher GetFlusher(XamlRoot xamlRoot)
         {
-            // Rare enough that a copy is the simplest way not to call out under the lock.
-            AnimatedImagePresenter[] presenters;
-
-            lock (_presentersLock)
+            var window = xamlRoot != null ? WindowContext.ForXamlRoot(xamlRoot) : null;
+            if (window != null)
             {
-                presenters = _presenters.Values.ToArray();
+                return _loaders.GetOrAdd(xamlRoot, x => new AnimatedImageLoader(window)).Flusher;
             }
 
-            foreach (var presenter in presenters)
-            {
-                presenter.Redraw();
-            }
+            return null;
         }
 
         /// <summary>
-        /// The window's frame loop. Each vblank it draws every presenter's pending frame into its
-        /// surface, commits, and queues the decodes for the next one, so frames are decoded on the
-        /// compositor's clock: decoding on a timer of its own, which drifted against it, lost a
-        /// frame whenever two ticks fell between two passes. Drawing stays on this one thread
-        /// because the composition device allows a single drawing session at a time: workers
-        /// drawing their own frames failed whenever two overlapped, and queued on the device lock
-        /// ahead of XAML's own commit when they did not.
+        /// Called by <see cref="FrameFlusher"/> on the UI thread on every tick while subscribed,
+        /// before the tick's frames are drawn.
         /// </summary>
+        public interface IFrameTarget
+        {
+            /// <param name="time">The tick's vblank, in <see cref="Stopwatch"/> ticks.</param>
+            /// <returns>Whether it drew into a composition surface, which the tick then commits.</returns>
+            bool OnFrame(long time);
+        }
+
+        /// <summary>
+        /// The window's frame loop. Its thread only keeps time: on each 60 Hz tick of the compositor
+        /// clock that has work, it posts one item to the UI thread, which draws every presenter's
+        /// pending frame into its bitmap, asks for one commit, and queues the decodes for the next
+        /// tick. Not CompositionTarget.Rendering, which makes XAML run a frame on every vblank of a
+        /// 240 Hz display for content that needs 60 at most.
+        /// </summary>
+        /// <remarks>
+        /// Drawing and the commit request belong to the UI thread. RequestCommitAsync from any other
+        /// thread wakes it inside whatever synchronous COM call it is making, and a XAML timer that
+        /// runs there under an event handler fails fast in OnReentrancyProtectedWindowMessage - 13.1
+        /// crashed on link clicks this way. A surface drawn from another thread is held by DComp
+        /// until a commit takes it, and a stalled UI thread takes none.
+        /// </remarks>
         public sealed class FrameFlusher
         {
             private readonly object _lock = new();
             private readonly HashSet<AnimatedImagePresenter> _pending = new();
             private readonly HashSet<AnimatedImagePresenter> _playing = new();
+            private readonly HashSet<IFrameTarget> _targets = new();
             private readonly AutoResetEvent _signal = new(false);
             private readonly Direct2DDevice _device;
+            private readonly Compositor _compositor;
+            private readonly DispatcherQueue _dispatcherQueue;
+            private readonly DispatcherQueueHandler _tick;
             private Thread _thread;
             private volatile bool _closed;
 
-            // A pass's worth of frames each: what a stalled UI thread can leave uncommitted.
+            // A tick's worth of frames each. DComp keeps every surface update until a commit takes
+            // it, and a minimized window takes none, so the clock stops posting while this many are
+            // unconfirmed. Not 1: a release build confirms a commit 22-42 ms after the request, and
+            // waiting for each one halved the frame rate.
             private const int CommitsInFlight = 3;
 
             // Presenters per thread-pool work item: a panel is a handful of items a frame, and one
@@ -2993,9 +2811,28 @@ namespace Telegram.Controls
             // Not in use, handed back by the pool threads that ran them.
             private readonly Stack<DecodeBatch> _batches = new();
 
-            public FrameFlusher(Direct2DDevice device)
+            // The UI thread's, reused by every tick.
+            private readonly List<AnimatedImagePresenter> _batch = new();
+            private readonly List<AnimatedImagePresenter> _retry = new();
+            private readonly List<AnimatedImagePresenter> _due = new();
+            private readonly List<IFrameTarget> _ticking = new();
+
+            // The vblank the posted tick plans for, and whether that tick has yet to run: at most one
+            // is ever queued, so a stalled UI thread finds one item waiting, not a backlog.
+            private long _time;
+            private int _posted;
+
+            public FrameFlusher(Direct2DDevice device, Compositor compositor, DispatcherQueue dispatcherQueue)
             {
                 _device = device;
+                _compositor = compositor;
+                _dispatcherQueue = dispatcherQueue;
+                _tick = Tick;
+
+                for (int i = 0; i < _waiters.Length; i++)
+                {
+                    _waiters[i] = new CommitWaiter(this);
+                }
             }
 
             /// <summary>Draws the presenter's pending frame on the next pass.</summary>
@@ -3038,6 +2875,30 @@ namespace Telegram.Controls
                 }
             }
 
+            /// <summary>Calls the target on every pass until it unsubscribes.</summary>
+            public void Subscribe(IFrameTarget target)
+            {
+                lock (_lock)
+                {
+                    if (_closed || !_targets.Add(target))
+                    {
+                        return;
+                    }
+
+                    Start();
+                }
+
+                _signal.Set();
+            }
+
+            public void Unsubscribe(IFrameTarget target)
+            {
+                lock (_lock)
+                {
+                    _targets.Remove(target);
+                }
+            }
+
             private void Start()
             {
                 if (_thread == null)
@@ -3055,9 +2916,9 @@ namespace Telegram.Controls
 
             private void Run()
             {
-                var batch = new List<AnimatedImagePresenter>();
-                var retry = new List<AnimatedImagePresenter>();
-                var playing = new List<AnimatedImagePresenter>();
+                var interval = Stopwatch.Frequency / 60;
+                var next = 0L;
+                var stuck = 0L;
 
                 while (!_closed)
                 {
@@ -3065,10 +2926,10 @@ namespace Telegram.Controls
 
                     lock (_lock)
                     {
-                        idle = _pending.Count == 0 && _playing.Count == 0;
+                        idle = _pending.Count == 0 && _playing.Count == 0 && _targets.Count == 0;
                     }
 
-                    // Asleep only while nothing plays: a playing presenter is polled every pass,
+                    // Asleep only while nothing plays: a playing presenter is polled every tick,
                     // whether or not it had a frame for the last one.
                     if (idle)
                     {
@@ -3076,76 +2937,262 @@ namespace Telegram.Controls
                         continue;
                     }
 
-                    // One pass per compositor frame: every pass is a commit, and every commit a XAML
-                    // frame on the UI thread, so frames decoded meanwhile have to share it.
                     _device.WaitForCompositorClock();
 
-                    // The vblank the decodes queued below render for. Taken before the wait for
-                    // commits, which only adds jitter to it.
+                    // The vblank the decodes queued by the tick render for.
                     var time = Stopwatch.GetTimestamp();
 
-                    // DComp keeps every surface update until a commit takes it, and the clock above
-                    // keeps ticking when none do - behind a stalled UI thread, in a minimized window -
-                    // so a pass per tick piled up gigabytes of frames. A pass does not draw while
-                    // CommitsInFlight passes are still uncommitted. More than one, because a commit
-                    // takes two frames or more to be confirmed in the shipping build, and waiting for
-                    // each made every pass that long. The timeout is so that Close is noticed, and so
-                    // that WaitForCommit can find out about completions that never arrive.
-                    while (!_closed && !_device.WaitForCommit(CommitsInFlight - 1, 250))
+                    // 60 a second at most, whatever the display's rate. A quarter of a tick early
+                    // still counts, or a 60 Hz clock that drifts a hair from this one would miss.
+                    if (time + interval / 4 < next)
                     {
+                        continue;
                     }
 
-                    lock (_lock)
-                    {
-                        batch.AddRange(_pending);
-                        _pending.Clear();
+                    next = time - next > interval
+                        ? time + interval
+                        : next + interval;
 
-                        foreach (var presenter in _playing)
+                    if (Volatile.Read(ref _posted) != 0)
+                    {
+                        continue;
+                    }
+
+                    if (InFlight >= CommitsInFlight)
+                    {
+                        // A completion can be lost - those for commits requested as the system went
+                        // to sleep never arrive - so a quarter of a second in, a tick goes anyway to
+                        // ask for an empty commit, whose completion accounts for them.
+                        if (stuck == 0)
                         {
-                            playing.Add(presenter);
+                            stuck = time;
                         }
-                    }
-
-                    foreach (var presenter in batch)
-                    {
-                        if (!presenter.FlushFrame())
+                        else if (time - stuck > Stopwatch.Frequency / 4)
                         {
-                            retry.Add(presenter);
-                        }
-                    }
-
-                    if (batch.Count > 0)
-                    {
-                        _device.RequestCommit();
-                    }
-
-                    batch.Clear();
-
-                    // After drawing, which is what handed each presenter its free buffer back. The
-                    // decodes then have most of a frame to finish before the next pass draws them.
-                    Queue(playing, time);
-                    playing.Clear();
-
-                    if (retry.Count > 0)
-                    {
-                        // A draw fails while the device is being replaced; give it a frame's time.
-                        Thread.Sleep(16);
-
-                        lock (_lock)
-                        {
-                            foreach (var presenter in retry)
-                            {
-                                _pending.Add(presenter);
-                            }
+                            stuck = time;
+                            Post(time);
                         }
 
-                        retry.Clear();
-                        _signal.Set();
+                        continue;
                     }
+
+                    stuck = 0;
+                    Post(time);
                 }
 
                 Drain();
             }
+
+            private void Post(long time)
+            {
+                Volatile.Write(ref _time, time);
+                Volatile.Write(ref _posted, 1);
+
+                try
+                {
+                    if (_dispatcherQueue.TryEnqueue(_tick))
+                    {
+                        return;
+                    }
+                }
+                catch
+                {
+                    // The thread is going away with its window.
+                }
+
+                Volatile.Write(ref _posted, 0);
+            }
+
+            private void Tick()
+            {
+                try
+                {
+                    TickCore();
+                }
+                finally
+                {
+                    Volatile.Write(ref _posted, 0);
+                }
+            }
+
+            private void TickCore()
+            {
+                if (_closed)
+                {
+                    return;
+                }
+
+                if (InFlight >= CommitsInFlight)
+                {
+                    // Posted only to find out about lost completions, one empty request at a time.
+                    // A compositor that is not committing at all - a minimized window - leaves it
+                    // waiting with the rest.
+                    if (Volatile.Read(ref _taken) >= _probe)
+                    {
+                        RequestCommit();
+                        _probe = _requested;
+                    }
+
+                    return;
+                }
+
+                var time = Volatile.Read(ref _time);
+
+                lock (_lock)
+                {
+                    _batch.AddRange(_pending);
+                    _pending.Clear();
+
+                    foreach (var presenter in _playing)
+                    {
+                        _due.Add(presenter);
+                    }
+
+                    // A copy, because a target unsubscribes from inside its own call.
+                    foreach (var target in _targets)
+                    {
+                        _ticking.Add(target);
+                    }
+                }
+
+                var drawn = false;
+
+                foreach (var target in _ticking)
+                {
+                    try
+                    {
+                        drawn |= target.OnFrame(time);
+                    }
+                    catch (Exception ex)
+                    {
+                        Logger.Info($"Frame target threw exception: {ex.Message}");
+                    }
+                }
+
+                _ticking.Clear();
+
+                foreach (var presenter in _batch)
+                {
+                    try
+                    {
+                        if (!presenter.FlushFrame(ref drawn))
+                        {
+                            _retry.Add(presenter);
+                        }
+                    }
+                    catch (Exception ex)
+                    {
+                        // One presenter's failure is not the tick's.
+                        Logger.Info($"Animation threw exception: {ex.Message}");
+                    }
+                }
+
+                _batch.Clear();
+
+                // All of the tick's updates in one commit.
+                if (drawn)
+                {
+                    RequestCommit();
+                }
+
+                if (_retry.Count > 0)
+                {
+                    // A draw fails while the device is being replaced: the next tick tries again.
+                    lock (_lock)
+                    {
+                        foreach (var presenter in _retry)
+                        {
+                            _pending.Add(presenter);
+                        }
+                    }
+
+                    _retry.Clear();
+                }
+
+                // After drawing, which is what handed each presenter its free buffer back. The
+                // decodes then have most of a tick to finish before the next one draws them.
+                Queue(_due, time);
+                _due.Clear();
+            }
+
+            #region Commits
+
+            // Sequence numbers rather than a count. Commits are taken in order, so a completion also
+            // accounts for the requests before it, including any whose own completion never arrives:
+            // those made as the system went to sleep did not, and counting them shut the gate for good.
+            // _requested and _probe are written on the UI thread only.
+            private long _requested;
+            private long _taken;
+            private long _probe;
+
+            private readonly CommitWaiter[] _waiters = new CommitWaiter[16];
+
+            private long InFlight => Volatile.Read(ref _requested) - Volatile.Read(ref _taken);
+
+            private void RequestCommit()
+            {
+                var sequence = _requested + 1;
+
+                try
+                {
+                    var action = _compositor.RequestCommitAsync();
+                    var waiter = _waiters[sequence % _waiters.Length];
+
+                    waiter.Sequence = sequence;
+                    Volatile.Write(ref _requested, sequence);
+
+                    action.Completed = waiter.Handler;
+                }
+                catch
+                {
+                    // The compositor is going away with its window, and there is nothing to wait for.
+                }
+            }
+
+            private void Take(long sequence)
+            {
+                var taken = Volatile.Read(ref _taken);
+
+                while (taken < sequence)
+                {
+                    var seen = Interlocked.CompareExchange(ref _taken, sequence, taken);
+                    if (seen == taken)
+                    {
+                        break;
+                    }
+
+                    taken = seen;
+                }
+            }
+
+            /// <summary>
+            /// The completion of one commit request, reused round-robin so that a request allocates no
+            /// handler. A waiter is rewritten 16 requests after its last one, and with at most
+            /// CommitsInFlight unconfirmed only a completion that was lost can still be attached to
+            /// it: should that one arrive after all, it reports a later sequence than its own, which
+            /// lets at most one commit too many through.
+            /// </summary>
+            private sealed class CommitWaiter
+            {
+                private readonly FrameFlusher _owner;
+
+                public CommitWaiter(FrameFlusher owner)
+                {
+                    _owner = owner;
+                    Handler = OnCompleted;
+                }
+
+                public long Sequence;
+
+                public AsyncActionCompletedHandler Handler { get; }
+
+                private void OnCompleted(IAsyncAction action, AsyncStatus status)
+                {
+                    _owner.Take(Volatile.Read(ref Sequence));
+                }
+            }
+
+            #endregion
 
             private void Queue(List<AnimatedImagePresenter> playing, long time)
             {
@@ -3291,23 +3338,173 @@ namespace Telegram.Controls
         {
             Flusher.Close();
 
-            _graphicsDevice.RenderingDeviceReplaced -= OnRenderingDeviceReplaced;
-            _device.ReleaseGraphicsDevice(_graphicsDevice);
-
             if (_window.XamlRoot != null)
             {
                 _loaders.Remove(_window.XamlRoot);
             }
 
             Buffers.Clear();
+            Bitmaps.Clear();
         }
 
-        /// <summary>The frame buffers this window's presenters render into.</summary>
+        /// <summary>The bitmaps this window's presenters copy their frames into.</summary>
+        public BitmapRecyclePool Bitmaps { get; } = new();
+
+        /// <summary>
+        /// Recycles the bitmap every presenter shows its frames in, so a panel scroll reuses a
+        /// bounded set instead of allocating one per sticker.
+        /// </summary>
+        /// <remarks>
+        /// One per <see cref="XamlRoot"/>, because it lives on the loader, and that is not an
+        /// arrangement of convenience: a WriteableBitmap belongs to the thread that created it, so
+        /// a pool shared between windows would hand one window's bitmap to another. It also makes
+        /// every member single-threaded - Rent comes from ReadyImpl and Return from
+        /// AnimatedImageBitmap.Release, both on this loader's dispatcher - which is why nothing
+        /// here locks.
+        /// </remarks>
+        public sealed class BitmapRecyclePool
+        {
+            // Long enough to survive a scroll that turns straight back, short enough that a panel
+            // the user has left does not sit on its bitmaps.
+            private const ulong Expiration = 5000;
+
+            private readonly Dictionary<SizeInt32, List<Entry>> _bitmaps = new();
+
+            // Reused by the sweep so a tick allocates nothing.
+            private readonly List<SizeInt32> _emptied = new();
+
+            private DispatcherTimer _timer;
+            private int _count;
+
+            private bool _closed;
+
+            private readonly record struct Entry(WriteableBitmap Bitmap, ulong Expires);
+
+            public WriteableBitmap Rent(int width, int height)
+            {
+                var size = new SizeInt32 { Width = width, Height = height };
+
+                if (_bitmaps.TryGetValue(size, out var value) && value.Count > 0)
+                {
+                    // From the end: the newest is the one most likely still in cache, and it saves
+                    // shuffling the rest down.
+                    var last = value.Count - 1;
+                    var bitmap = value[last].Bitmap;
+
+                    value.RemoveAt(last);
+                    _count--;
+
+                    if (value.Count == 0)
+                    {
+                        _bitmaps.Remove(size);
+                    }
+
+                    // Not cleared: the presenter copies a whole frame into it before it is shown,
+                    // so clearing would be a memset per realization for nothing.
+                    return bitmap;
+                }
+
+                return new WriteableBitmap(width, height);
+            }
+
+            public void Return(WriteableBitmap bitmap)
+            {
+                if (bitmap == null || _closed)
+                {
+                    return;
+                }
+
+                var size = new SizeInt32 { Width = bitmap.PixelWidth, Height = bitmap.PixelHeight };
+                var entry = new Entry(bitmap, Logger.TickCount + Expiration);
+
+                if (_bitmaps.TryGetValue(size, out var value))
+                {
+                    value.Add(entry);
+                }
+                else
+                {
+                    _bitmaps[size] = [entry];
+                }
+
+                _count++;
+
+                _timer ??= CreateTimer();
+
+                if (!_timer.IsEnabled)
+                {
+                    _timer.Start();
+                }
+            }
+
+            /// <summary>Drops everything at once, for a window that is going away.</summary>
+            public void Clear()
+            {
+                _closed = true;
+
+                _bitmaps.Clear();
+                _count = 0;
+
+                _timer?.Stop();
+            }
+
+            private DispatcherTimer CreateTimer()
+            {
+                var timer = new DispatcherTimer
+                {
+                    Interval = TimeSpan.FromSeconds(1)
+                };
+
+                timer.Tick += OnTick;
+                return timer;
+            }
+
+            private void OnTick(object sender, object e)
+            {
+                var now = Logger.TickCount;
+
+                _emptied.Clear();
+
+                foreach (var pair in _bitmaps)
+                {
+                    var value = pair.Value;
+
+                    for (int i = value.Count - 1; i >= 0; i--)
+                    {
+                        if (now > value[i].Expires)
+                        {
+                            value.RemoveAt(i);
+                            _count--;
+                        }
+                    }
+
+                    if (value.Count == 0)
+                    {
+                        _emptied.Add(pair.Key);
+                    }
+                }
+
+                // A size the panel has stopped using should not keep an empty list forever. The
+                // churn is a List per size per idle period, which is nothing next to the bitmaps.
+                for (int i = 0; i < _emptied.Count; i++)
+                {
+                    _bitmaps.Remove(_emptied[i]);
+                }
+
+                _emptied.Clear();
+
+                if (_count == 0)
+                {
+                    _timer.Stop();
+                }
+            }
+        }
+
+        /// <summary>The frame buffers this window's presenters decode into.</summary>
         public BufferRecyclePool Buffers { get; } = new();
 
         /// <summary>
-        /// Recycles the pair of buffers every presenter renders into, so a panel scroll reuses a
-        /// bounded set instead of allocating two per sticker.
+        /// Recycles the buffer every presenter decodes into, so a panel scroll reuses a bounded set
+        /// instead of allocating one per sticker.
         /// </summary>
         /// <remarks>
         /// One per <see cref="XamlRoot"/>, because it lives on the loader. That makes every member
@@ -3372,8 +3569,13 @@ namespace Telegram.Controls
 
             public void Return(IBuffer buffer)
             {
-                if (buffer == null || _closed)
+                if (buffer == null)
                 {
+                    return;
+                }
+                else if (_closed)
+                {
+                    Close(buffer);
                     return;
                 }
 
@@ -3387,11 +3589,31 @@ namespace Telegram.Controls
                 }
             }
 
-            /// <summary>Drops everything at once, for a window that is going away.</summary>
+            /// <summary>
+            /// Frees everything at once, for a window that is going away. Presenters still alive
+            /// return theirs later, and those are freed as they arrive.
+            /// </summary>
             public void Clear()
             {
+                _closed = true;
+
+                foreach (var entry in _buffers)
+                {
+                    Close(entry.Buffer);
+                }
+
                 _buffers.Clear();
                 _timer?.Stop();
+            }
+
+            // Every buffer this drops is closed rather than let go: the memory behind it is
+            // native, so the collector neither sees it nor hurries to finalize the small wrapper.
+            private static void Close(IBuffer buffer)
+            {
+                if (buffer is IDisposable disposable)
+                {
+                    disposable.Dispose();
+                }
             }
 
             private DispatcherTimer CreateTimer()
@@ -3413,6 +3635,7 @@ namespace Telegram.Controls
                 {
                     if (now > _buffers[i].Expires)
                     {
+                        Close(_buffers[i].Buffer);
                         _buffers.RemoveAt(i);
                     }
                 }
@@ -3708,6 +3931,10 @@ namespace Telegram.Controls
                     && !double.IsNaN(animation.FrameRate);
             }
 
+            // A remote source downloads only between Open and Close, which the task owns from here.
+            var remote = work.Presentation.Source as RemoteFileSource;
+            remote?.Open();
+
             var animation = CachedVideoAnimation.LoadFromFile(work.Presentation.Source, work.Presentation.PixelWidth, work.Presentation.PixelHeight, work.Presentation.ResizeMode == AnimatedImageResizeMode.Fit, work.Presentation.IsCachingEnabled, work.Presentation.LimitFps);
             if (animation != null)
             {
@@ -3718,13 +3945,18 @@ namespace Telegram.Controls
                         animation.Seek(work.Presentation.Source.SeekToSeconds);
                     }
 
-                    NotifyDelegate(weakDelegate, animation, new VideoAnimatedImageTask(animation, work.Presentation));
+                    if (NotifyDelegate(weakDelegate, animation, new VideoAnimatedImageTask(animation, work.Presentation)))
+                    {
+                        return;
+                    }
                 }
                 else
                 {
                     animation.Dispose();
                 }
             }
+
+            remote?.Close();
         }
 
         private async void LoadWebP(WeakReference<AnimatedImagePresenter> weakDelegate, WorkItem work, LocalFileSource local)

@@ -19,6 +19,7 @@ using Telegram.Navigation.Services;
 using Telegram.Services;
 using Telegram.Td.Api;
 using Telegram.ViewModels.Drawers;
+using Windows.UI.Composition;
 using Windows.UI.Xaml;
 using Windows.UI.Xaml.Controls;
 using Windows.UI.Xaml.Controls.Primitives;
@@ -34,7 +35,7 @@ namespace Telegram.Views.Popups
         }
     }
 
-    public sealed partial class CreatePollPopup : ContentPopup
+    public sealed partial class CreatePollPopup : ModalPopup
     {
         private readonly CreatePollViewModel _viewModel;
 
@@ -53,11 +54,6 @@ namespace Telegram.Views.Popups
             DescriptionText.DataContext = _viewModel;
             EmojiPanel.DataContext = EmojiDrawerViewModel.Create(clientService.Session);
 
-            if (question != null)
-            {
-                QuestionText.SetText(question);
-            }
-
             Title = Strings.NewPoll;
             PrimaryButtonText = Strings.OK;
             SecondaryButtonText = Strings.Cancel;
@@ -65,6 +61,12 @@ namespace Telegram.Views.Popups
             Items = new ObservableCollection<PollOptionViewModel>();
             Items.CollectionChanged += Items_CollectionChanged;
             Items.Add(new PollOptionViewModel(string.Empty, forceQuiz, false, Remove_Click));
+
+            // After Items: SetText raises ContentChanged at once, and its handler reads them.
+            if (question != null)
+            {
+                QuestionText.SetText(question);
+            }
 
             Duration.Badge = Locale.Declension(Strings.R.Hours, 24);
 
@@ -174,7 +176,7 @@ namespace Telegram.Views.Popups
             }
 
             IsPrimaryButtonEnabled = condition;
-            IsLightDismissEnabled = condition;
+            IsLightDismissEnabled = !condition;
         }
 
         public ObservableCollection<PollOptionViewModel> Items { get; private set; }
@@ -346,7 +348,7 @@ namespace Telegram.Views.Popups
             visual.CenterPoint = new Vector3(16, 12, 0);
             sender.Visibility = Visibility.Visible;
 
-            var batch = BootStrapper.Current.Compositor.CreateScopedBatch(Windows.UI.Composition.CompositionBatchTypes.Animation);
+            var batch = BootStrapper.Current.Compositor.CreateScopedBatch(CompositionBatchTypes.Animation);
             batch.Completed += (s, args) =>
             {
                 visual.Opacity = newValue ? 1 : 0;

@@ -17,7 +17,6 @@ using Telegram.Navigation.Services;
 using Telegram.Services;
 using Telegram.Td.Api;
 using Telegram.Views.Settings;
-using Windows.Storage;
 using Windows.UI.Xaml.Controls;
 using Windows.UI.Xaml.Navigation;
 
@@ -458,7 +457,8 @@ namespace Telegram.ViewModels.Settings
 
             try
             {
-                var retrieveProperties = await ApplicationData.Current.LocalFolder.Properties.RetrievePropertiesAsync(new[] { c_freeSpace, c_capacity });
+                var folder = await AppPaths.GetLocalFolderAsync();
+                var retrieveProperties = await folder.Properties.RetrievePropertiesAsync(new[] { c_freeSpace, c_capacity });
                 var freeSpace = (ulong)retrieveProperties[c_freeSpace];
                 var capacity = (ulong)retrieveProperties[c_capacity];
 

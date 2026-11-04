@@ -302,6 +302,13 @@ namespace Telegram.Services.Settings
             set => AddOrUpdateValue(ref _fontFamily, "FontFamily", value);
         }
 
+        private bool? _disableNavigationBar;
+        public bool DisableNavigationBar
+        {
+            get => _disableNavigationBar ??= GetValueOrDefault("DisableNavigationBar", true);
+            set => AddOrUpdateValue(ref _disableNavigationBar, "DisableNavigationBar", value);
+        }
+
         #region Worn theme
 
         private sealed class WornTheme
@@ -941,7 +948,7 @@ namespace Telegram.Services.Settings
         // moving, as LocalState does on a reinstall.
         public static string GetThemeFilePath(string id)
         {
-            return System.IO.Path.Combine(Windows.Storage.ApplicationData.Current.LocalFolder.Path, "themes", id);
+            return System.IO.Path.Combine(AppPaths.LocalPath, "themes", id);
         }
 
         #endregion

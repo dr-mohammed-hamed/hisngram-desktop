@@ -354,7 +354,7 @@
                         <ColumnDefinition />
                     </Grid.ColumnDefinitions>
                     <Grid x:Name="MainHeader"
-                          Padding="24,0,0,0"
+                          Padding="16,0,0,0"
                           Grid.ColumnSpan="2">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="Auto" />
@@ -476,7 +476,7 @@
                                            ItemClick="ListView_ItemClick"
                                            ItemContextRequested="DialogsSearchPanel_ItemContextRequested"
                                            Margin="0,72,0,0"
-                                           PaddingImpl="12,0,12,0" />
+                                           PaddingImpl="4,0,4,0" />
                     <Grid x:Name="DialogsPanel">
                         <Grid x:Name="ChatsPanel">
                             <Grid.RowDefinitions>
@@ -515,7 +515,7 @@
                                                                      FocusFollowsSingleSelection="True"
                                                                      SingleSelectionFollowsFocus="False"
                                                                      Height="32"
-                                                                     Margin="24,6,16,2"
+                                                                     Margin="16,6,16,2"
                                                                      Padding="2,0"
                                                                      Background="{ThemeResource TextControlBackground}"
                                                                      BorderBrush="{ThemeResource ControlStrokeColorDefaultBrush}"
@@ -566,7 +566,7 @@
 
                             <views:ForumView x:Name="TopicListPresenter"
                                              x:Load="False"
-                                             Margin="80,-78,0,0"
+                                             Margin="72,-78,0,0"
                                              PaddingImpl="0,0,0,62"
                                              ItemClick="ListView_ItemClick"
                                              Grid.Row="1"
@@ -617,7 +617,7 @@
                                                         AutomationProperties.Name="{CustomResource ArchivedChats}"
                                                         Style="{StaticResource ListEmptyButtonStyle}"
                                                         Background="Transparent"
-                                                        Margin="16,2,12,2"
+                                                        Margin="8,2,8,2"
                                                         CornerRadius="4">
                                                     <cells:ChatCell x:Name="ArchivedChats"
                                                                     Visibility="Collapsed"
@@ -692,27 +692,6 @@
                                            Grid.Row="3" />
 
                             </Grid>
-                        </Grid>
-
-                        <Grid VerticalAlignment="Bottom"
-                              HorizontalAlignment="Center"
-                              Margin="12"
-                              Grid.Row="1">
-                            <Rectangle x:Name="UpdateShadow"
-                                       HorizontalAlignment="Stretch"
-                                       VerticalAlignment="Stretch"
-                                       Fill="#2ca5e0"
-                                       RadiusX="18"
-                                       RadiusY="18" />
-                            <Button x:Name="UpdateCloud"
-                                    Click="{x:Bind ViewModel.UpdateApp}"
-                                    Visibility="{x:Bind ViewModel.IsUpdateAvailable, Mode=OneWay}"
-                                    Content="{CustomResource UpdateTelegram}"
-                                    Style="{StaticResource StartButtonStyle}"
-                                    Padding="16,3,16,5"
-                                    CornerRadius="18"
-                                    Margin="0"
-                                    Height="36" />
                         </Grid>
 
                         <Grid x:Name="ManagePanel"
@@ -820,6 +799,27 @@
                             Margin="24,8"
                             Grid.RowSpan="2"
                             Canvas.ZIndex="1">
+                    <Grid VerticalAlignment="Bottom"
+                          HorizontalAlignment="Center"
+                          Margin="0,0,0,4"
+                          Grid.Row="1">
+                        <Rectangle x:Name="UpdateShadow"
+                                   HorizontalAlignment="Stretch"
+                                   VerticalAlignment="Stretch"
+                                   Fill="#2ca5e0"
+                                   RadiusX="18"
+                                   RadiusY="18" />
+                        <Button x:Name="UpdateCloud"
+                                Click="{x:Bind ViewModel.UpdateApp}"
+                                Visibility="{x:Bind ViewModel.IsUpdateAvailable, Mode=OneWay}"
+                                Content="{CustomResource UpdateTelegram}"
+                                Style="{StaticResource StartButtonStyle}"
+                                Padding="16,3,16,5"
+                                CornerRadius="18"
+                                Margin="0"
+                                Height="36" />
+                    </Grid>
+
                     <controls:DownloadsFooter x:Name="Downloads"
                                               x:Load="False"
                                               Click="Downloads_Click"
@@ -837,7 +837,8 @@
                                          BorderThickness="1"
                                          CornerRadius="24"
                                          Height="48"
-                                         Padding="0,0,8,0">
+                                         Padding="0,0,8,0"
+                                         Visibility="Collapsed">
                         <controls:TopNavView.ItemsPanel>
                             <ItemsPanelTemplate>
                                 <StackPanel Orientation="Horizontal"

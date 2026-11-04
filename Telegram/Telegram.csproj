@@ -223,6 +223,8 @@
     <Compile Include="Controls\PaintEntityLayer.xaml.cs">
       <DependentUpon>PaintEntityLayer.xaml</DependentUpon>
     </Compile>
+    <Compile Include="Controls\PaintLinkVisual.cs" />
+    <Compile Include="Controls\PaintLocationVisual.cs" />
     <Compile Include="Controls\PaintTabs.xaml.cs">
       <DependentUpon>PaintTabs.xaml</DependentUpon>
     </Compile>
@@ -232,6 +234,7 @@
     <Compile Include="Controls\MediaEditorSurface.xaml.cs">
       <DependentUpon>MediaEditorSurface.xaml</DependentUpon>
     </Compile>
+    <Compile Include="Controls\MediaEditorTransitions.cs" />
     <Compile Include="Controls\CropToolbar.xaml.cs">
       <DependentUpon>CropToolbar.xaml</DependentUpon>
     </Compile>
@@ -418,6 +421,7 @@
       <DependentUpon>LiveLocationContent.xaml</DependentUpon>
     </Compile>
     <Compile Include="Common\PageBlockRenderer.cs" />
+    <Compile Include="Common\TableColumns.cs" />
     <Compile Include="Controls\Messages\Content\StakeDiceContent.xaml.cs">
       <DependentUpon>StakeDiceContent.xaml</DependentUpon>
     </Compile>
@@ -554,6 +558,7 @@
     <Compile Include="Converters\ThicknessFilterConverter.cs" />
     <Compile Include="Services\Calls\VoipGroupCallEventArgs.cs" />
     <Compile Include="Services\ProxyService.cs" />
+    <Compile Include="Services\Updates\UpdateNavigationBar.cs" />
     <Compile Include="Services\WebProxyCarrierService.cs" />
     <Compile Include="Services\Settings\ToolTipSettings.cs" />
     <Compile Include="Services\StoreUpdateService.cs" />
@@ -654,6 +659,7 @@
     <Compile Include="Td\Api\PremiumLimitTypeFileSize.cs" />
     <Compile Include="Td\Api\ReactionTypeEqualityComparer.cs" />
     <Compile Include="Controls\PremiumStarCount.cs" />
+    <Compile Include="Controls\Stories\Widgets\StoryReactionWidget.cs" />
     <Compile Include="Controls\Stories\Widgets\StoryWeatherWidget.xaml.cs">
       <DependentUpon>StoryWeatherWidget.xaml</DependentUpon>
     </Compile>
@@ -781,6 +787,10 @@
     <Compile Include="Controls\Stories\StoryInteractionBar.xaml.cs">
       <DependentUpon>StoryInteractionBar.xaml</DependentUpon>
     </Compile>
+    <Compile Include="Controls\Stories\ActiveStoriesAvatar.xaml.cs">
+      <DependentUpon>ActiveStoriesAvatar.xaml</DependentUpon>
+    </Compile>
+    <Compile Include="Controls\Stories\StoriesStack.cs" />
     <Compile Include="Controls\Stories\StoriesStrip.xaml.cs">
       <DependentUpon>StoriesStrip.xaml</DependentUpon>
     </Compile>
@@ -889,6 +899,8 @@
     <Compile Include="Common\AnimatedListHandler.cs" />
     <Compile Include="Common\ScrollViewerIncrementalLoader.cs" />
     <Compile Include="Common\ApiInfo.cs" />
+    <Compile Include="Common\AppIdentity.cs" />
+    <Compile Include="Common\AppPaths.cs" />
     <Compile Include="Common\AutocompleteEntityFinder.cs" />
     <Compile Include="Common\Automation.cs" />
     <Compile Include="Controls\MenuFlyoutSlider.cs" />
@@ -1279,7 +1291,9 @@
     <Compile Include="Services\ClientService.ChatList.cs" />
     <Compile Include="Services\ClientService.PendingDelete.cs" />
     <Compile Include="Services\ClientService.Files.cs" />
+    <Compile Include="Services\FileReadLease.cs" />
     <Compile Include="Services\ProfilePhotoService.cs" />
+    <Compile Include="Services\AccessList.cs" />
     <Compile Include="Services\DownloadFolderService.cs" />
     <Compile Include="Services\StorageService.cs" />
     <Compile Include="Services\StoryService.cs" />
@@ -2312,6 +2326,9 @@
     </Compile>
     <Compile Include="Views\Stories\Popups\PostStoryPopup.xaml.cs">
       <DependentUpon>PostStoryPopup.xaml</DependentUpon>
+    </Compile>
+    <Compile Include="Views\Stories\Popups\StoryLinkPopup.xaml.cs">
+      <DependentUpon>StoryLinkPopup.xaml</DependentUpon>
     </Compile>
     <Compile Include="Controls\Cells\Premium\PremiumFeatureUpgradedStoriesCell.xaml.cs">
       <DependentUpon>PremiumFeatureUpgradedStoriesCell.xaml</DependentUpon>
@@ -3825,6 +3842,10 @@
       <SubType>Designer</SubType>
       <Generator>MSBuild:Compile</Generator>
     </Page>
+    <Page Include="Controls\Stories\ActiveStoriesAvatar.xaml">
+      <SubType>Designer</SubType>
+      <Generator>MSBuild:Compile</Generator>
+    </Page>
     <Page Include="Controls\Stories\StoriesStrip.xaml">
       <SubType>Designer</SubType>
       <Generator>MSBuild:Compile</Generator>
@@ -4885,6 +4906,10 @@
       <Generator>MSBuild:Compile</Generator>
       <SubType>Designer</SubType>
     </Page>
+    <Page Include="Views\Stories\Popups\StoryLinkPopup.xaml">
+      <Generator>MSBuild:Compile</Generator>
+      <SubType>Designer</SubType>
+    </Page>
     <Page Include="Controls\Cells\Premium\PremiumFeatureUpgradedStoriesCell.xaml">
       <Generator>MSBuild:Compile</Generator>
       <SubType>Designer</SubType>
@@ -5218,15 +5243,20 @@
     <CompilerVisibleProperty Include="TdParsers" />
     <AdditionalFiles Include="$(ProjectDir)\..\Libraries\tdjson\td_api.tl" />
     <AdditionalFiles Include="$(ProjectDir)\Strings\en\Resources.xml" />
-    <ReferenceCopyLocalPaths Include="$(ProjectDir)\..\Libraries\tdjson\$(Platform)\tdjson.dll" />
+    <ReferenceCopyLocalPaths Include="$(ProjectDir)\..\Libraries\tdjson\$(TelegramVcpkgTriplet)\tdjson.dll" />
     <!-- tdjson comes in as a copy-local path rather than a Reference, so RAR never runs its
          related-file discovery and the .pdb has to be named explicitly. Without it the appxsym
          carries no tdjson symbols and every crash inside TDLib is unresolvable. -->
-    <ReferenceCopyLocalPaths Include="$(ProjectDir)\..\Libraries\tdjson\$(Platform)\tdjson.pdb" Condition="Exists('$(ProjectDir)\..\Libraries\tdjson\$(Platform)\tdjson.pdb')" />
+    <ReferenceCopyLocalPaths Include="$(ProjectDir)\..\Libraries\tdjson\$(TelegramVcpkgTriplet)\tdjson.pdb" Condition="Exists('$(ProjectDir)\..\Libraries\tdjson\$(TelegramVcpkgTriplet)\tdjson.pdb')" />
+
     <ReferenceCopyLocalPaths Include="$(ProjectDir)\..\Libraries\wallet-engine\$(Platform)\wallet_engine.dll" Condition="Exists('$(ProjectDir)\..\Libraries\wallet-engine\$(Platform)\wallet_engine.dll')" />
-    <ReferenceCopyLocalPaths Include="$(ProjectDir)\..\Libraries\tdjson\$(Platform)\libcrypto-3$(OpenSSLPlatform).dll" />
-    <ReferenceCopyLocalPaths Include="$(ProjectDir)\..\Libraries\tdjson\$(Platform)\libssl-3$(OpenSSLPlatform).dll" />
-    <ReferenceCopyLocalPaths Include="$(ProjectDir)\..\Libraries\tdjson\$(Platform)\zlib1.dll" />
+
+    <ReferenceCopyLocalPaths Include="$(ProjectDir)\..\Libraries\tdjson\$(TelegramVcpkgTriplet)\libcrypto-3$(OpenSSLPlatform).dll" />
+
+    <ReferenceCopyLocalPaths Include="$(ProjectDir)\..\Libraries\tdjson\$(TelegramVcpkgTriplet)\libssl-3$(OpenSSLPlatform).dll" />
+
+    <ReferenceCopyLocalPaths Include="$(ProjectDir)\..\Libraries\tdjson\$(TelegramVcpkgTriplet)\zlib1.dll" />
+
   </ItemGroup>
   <ItemGroup>
     <SDKReference Include="WindowsDesktop, Version=10.0.26100.0">

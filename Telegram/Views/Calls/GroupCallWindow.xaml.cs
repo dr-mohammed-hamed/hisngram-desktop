@@ -57,6 +57,7 @@ namespace Telegram.Views.Calls
         private readonly VoipGroupCall _call;
 
         private readonly Dictionary<string, VoipVideoOutputReference> _sinks = new();
+        private bool _sinksVisible = true;
 
         private readonly Dictionary<string, GroupCallParticipantGridCell> _gridCells = new();
         private readonly Dictionary<string, GroupCallParticipantGridCell> _listCells = new();
@@ -291,6 +292,20 @@ namespace Telegram.Views.Calls
             base.OnLoaded();
 
             _displayRequest.TryRequestActive();
+
+            // Changes only reach this window between Loaded and Unloaded, so whatever it missed
+            // before then is read here.
+            OnWindowVisibilityChanged(Window.IsVisible);
+        }
+
+        protected override void OnWindowVisibilityChanged(bool visible)
+        {
+            _sinksVisible = visible;
+
+            foreach (var reference in _sinks.Values)
+            {
+                reference.Sink.IsVisible = visible;
+            }
         }
 
         protected override void OnUnloaded()
@@ -1915,7 +1930,7 @@ namespace Telegram.Views.Calls
             }
         }
 
-        private void Participant_ContextRequested(UIElement sender, Windows.UI.Xaml.Input.ContextRequestedEventArgs args)
+        private void Participant_ContextRequested(UIElement sender, ContextRequestedEventArgs args)
         {
             var flyout = new MenuFlyout();
 
@@ -2148,7 +2163,11 @@ namespace Telegram.Views.Calls
             }
             else
             {
-                var sink = new VoipVideoOutputSink(Direct2D.VideoDevice, cell.Visual, mirrored, false);
+                var sink = new VoipVideoOutputSink(Direct2D.VideoDevice, cell.Visual, mirrored, false)
+                {
+                    IsVisible = _sinksVisible
+                };
+
                 reference = new VoipVideoOutputReference(sink, cell.Visual.Brush as CompositionSurfaceBrush);
 
                 _sinks[endpointId] = reference;
@@ -2202,7 +2221,7 @@ namespace Telegram.Views.Calls
             }
         }
 
-        private void Viewport_PointerEntered(object sender, Windows.UI.Xaml.Input.PointerRoutedEventArgs e)
+        private void Viewport_PointerEntered(object sender, PointerRoutedEventArgs e)
         {
             var point = e.GetCurrentPoint(PointerListener);
             if (point.Position.X > PointerListener.ActualWidth - ColumnWidth && Viewport.Mode == ParticipantsGridMode.Docked)
@@ -2219,7 +2238,7 @@ namespace Telegram.Views.Calls
             }
         }
 
-        private void Viewport_PointerExited(object sender, Windows.UI.Xaml.Input.PointerRoutedEventArgs e)
+        private void Viewport_PointerExited(object sender, PointerRoutedEventArgs e)
         {
             ShowHideInfo(false);
         }
@@ -2459,8 +2478,11 @@ namespace Telegram.Views.Calls
             translation.InsertKeyFrame(show ? 1 : 0, 0);
             translation.Duration = Constants.SoftAnimation;
 
+            // Not zero: XAML takes the scale the animation leaves on the hand-off visual into the
+            // panel's transform, and the effective viewport walk for the editor inside it crashes
+            // on a transform it cannot invert.
             var scale = compositor.CreateVector3KeyFrameAnimation();
-            scale.InsertKeyFrame(show ? 0 : 1, Vector3.Zero);
+            scale.InsertKeyFrame(show ? 0 : 1, new Vector3(0.001f));
             scale.InsertKeyFrame(show ? 1 : 0, Vector3.One);
 
             //if (!show)

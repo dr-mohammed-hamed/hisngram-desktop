@@ -20,7 +20,6 @@ using Telegram.Views.Calls.Popups;
 using Windows.ApplicationModel.Calls;
 using Windows.Data.Json;
 using Windows.Foundation;
-using Windows.UI.ViewManagement;
 using Windows.UI.Xaml;
 using Windows.UI.Xaml.Controls;
 
@@ -2075,14 +2074,14 @@ namespace Telegram.Services.Calls
         {
             var persistedId = IsRtmpStream ? "LiveStream" : "VideoChat";
 
-            var oldViewId = navigationService.Window.Id;
+            var previous = navigationService.Window;
             var found = false;
 
             await WindowContext.ForEachAsync(window =>
             {
                 if (window.PersistedId == persistedId)
                 {
-                    _ = ApplicationViewSwitcher.SwitchAsync(window.Id, oldViewId);
+                    _ = window.SwitchToAsync(previous);
                     found = true;
                 }
             });

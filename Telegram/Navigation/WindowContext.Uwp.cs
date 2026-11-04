@@ -34,9 +34,9 @@ namespace Telegram.Navigation
 {
     /// <summary>
     /// The UWP half of <see cref="WindowContext"/>: everything that names a <c>Window</c>,
-    /// a <c>CoreWindow</c> or an <c>ApplicationView</c>. A Win32 host supplies the same
-    /// members from an HWND and a <c>DesktopWindowXamlSource</c> instead, so the two never
-    /// meet in one build and nothing here needs an interface or a preprocessor branch.
+    /// a <c>CoreWindow</c> or an <c>ApplicationView</c>. WindowContext.WinUI.cs supplies the
+    /// same members from a WinUI 3 <c>Window</c> instead, so the two never meet in one build and
+    /// nothing here needs an interface or a preprocessor branch.
     /// </summary>
     public partial class WindowContext
     {
@@ -92,6 +92,10 @@ namespace Telegram.Navigation
 
             _inputListener = new InputListener(this);
 
+            // IsActive used to read the CoreWindow live, so it must not start out wrong for a view
+            // that is already active by the time its context is made.
+            _activationMode = GetActivationMode(window.CoreWindow);
+
             window.Activated += OnActivated;
             window.VisibilityChanged += OnVisibilityChanged;
             window.SizeChanged += OnSizeChanged;
@@ -99,7 +103,7 @@ namespace Telegram.Navigation
             window.CoreWindow.ResizeStarted += OnResizeStarted;
             window.CoreWindow.ResizeCompleted += OnResizeCompleted;
 
-#if NET9_0_OR_GREATER
+#if NET9_0_OR_GREATER || true
             window.CoreWindow.DispatcherQueue.ShutdownStarting += OnShutdownStarting;
 #endif
             window.CoreWindow.DispatcherQueue.ShutdownCompleted += OnShutdownCompleted;
@@ -130,6 +134,10 @@ namespace Telegram.Navigation
                 AttachLifetime(new ViewLifetimeControl(window));
             }
 
+            var coreTitleBar = CoreApplication.GetCurrentView().TitleBar;
+            coreTitleBar.IsVisibleChanged += OnTitleBarChanged;
+            coreTitleBar.LayoutMetricsChanged += OnTitleBarChanged;
+
             // WARNING: this is used by Xbox (and some Windows users)
             SystemNavigationManager.GetForCurrentView().BackRequested += OnBackRequested;
         }
@@ -151,6 +159,8 @@ namespace Telegram.Navigation
                 return hWnd.ToInt64();
             }
         }
+
+        public bool IsVisible => _window.Visible;
 
         public void Activate()
         {
@@ -209,7 +219,7 @@ namespace Telegram.Navigation
         {
             _window.Content = new Border();
 
-#if NET9_0_OR_GREATER
+#if NET9_0_OR_GREATER || true
             ReleaseNative();
             ReleaseRoots();
 
@@ -294,19 +304,11 @@ namespace Telegram.Navigation
             sender.VisibleBoundsChanged -= OnVisibleBoundsChanged;
             sender.Consolidated -= OnConsolidated;
 
-            ClearTitleBar(sender);
+            var coreTitleBar = CoreApplication.GetCurrentView().TitleBar;
+            coreTitleBar.IsVisibleChanged -= OnTitleBarChanged;
+            coreTitleBar.LayoutMetricsChanged -= OnTitleBarChanged;
 
-            // We forcefully close any ContentDialog still open.
-            if (_xamlRoot != null)
-            {
-                foreach (var popup in Windows.UI.Xaml.Media.VisualTreeHelper.GetOpenPopupsForXamlRoot(_xamlRoot))
-                {
-                    if (popup.Child is ContentDialog dialog)
-                    {
-                        dialog.Hide();
-                    }
-                }
-            }
+            ClearTitleBar(sender);
 
             RaiseClosed();
 
@@ -330,23 +332,23 @@ namespace Telegram.Navigation
             SystemNavigationManager.GetForCurrentView().BackRequested -= OnBackRequested;
         }
 
-        /// <summary>
-        /// The window is activated, foreground or not. Every caller of the old
-        /// <c>ActivationMode</c> but one was asking this.
-        /// </summary>
-        public bool IsActive => _window.CoreWindow.ActivationMode != CoreWindowActivationMode.Deactivated;
-
-        /// <summary>
-        /// The window is the foreground one. Distinct from <see cref="IsActive"/>: a window can be
-        /// activated without being in the foreground, and that middle state is deliberately
-        /// neither - see ChatView.Window_Activated, the only caller that needs the difference.
-        /// </summary>
-        public bool IsForeground => _window.CoreWindow.ActivationMode == CoreWindowActivationMode.ActivatedInForeground;
+        private static WindowActivationMode GetActivationMode(CoreWindow window) => window.ActivationMode switch
+        {
+            CoreWindowActivationMode.ActivatedInForeground => WindowActivationMode.ActivatedInForeground,
+            CoreWindowActivationMode.ActivatedNotForeground => WindowActivationMode.ActivatedNotForeground,
+            _ => WindowActivationMode.Deactivated
+        };
 
         // The UWP args stop here: everything downstream sees Telegram.Navigation's own.
         private void OnActivated(object sender, Windows.UI.Core.WindowActivatedEventArgs e)
         {
-            RaiseActivated(e.WindowActivationState != CoreWindowActivationState.Deactivated);
+            // The event decides active or not, so that IsActive always agrees with the args it
+            // raises; ActivationMode only supplies the middle state, which the event cannot say.
+            RaiseActivated(e.WindowActivationState == CoreWindowActivationState.Deactivated
+                ? WindowActivationMode.Deactivated
+                : GetActivationMode(_window.CoreWindow) == WindowActivationMode.ActivatedNotForeground
+                    ? WindowActivationMode.ActivatedNotForeground
+                    : WindowActivationMode.ActivatedInForeground);
         }
 
         private void OnVisibilityChanged(object sender, VisibilityChangedEventArgs e)
@@ -457,9 +459,15 @@ namespace Telegram.Navigation
         /// <summary>
         /// Brings this window to the foreground.
         /// </summary>
-        public IAsyncAction SwitchToAsync()
+        /// <param name="previous">
+        /// The window being left. Without it the switch replaces the calling thread's view, so a
+        /// caller running on this window's own thread would switch it to itself.
+        /// </param>
+        public IAsyncAction SwitchToAsync(WindowContext previous = null)
         {
-            return ApplicationViewSwitcher.SwitchAsync(Id);
+            return previous != null
+                ? ApplicationViewSwitcher.SwitchAsync(Id, previous.Id)
+                : ApplicationViewSwitcher.SwitchAsync(Id);
         }
 
         public bool IsFullScreenMode => ApplicationView.GetForCurrentView().IsFullScreenMode;
@@ -472,6 +480,71 @@ namespace Telegram.Navigation
         public bool TryEnterFullScreenMode()
         {
             return ApplicationView.GetForCurrentView().TryEnterFullScreenMode();
+        }
+
+        /// <summary>
+        /// Shows this view in a window of its own. A secondary view is hosted inside the one that
+        /// launched it until this is called.
+        /// </summary>
+        public Task<bool> TryShowAsStandaloneAsync()
+        {
+            return ApplicationViewSwitcher.TryShowAsStandaloneAsync(Id).AsTask();
+        }
+
+        public bool IsCompactOverlaySupported => ApplicationView.GetForCurrentView().IsViewModeSupported(ApplicationViewMode.CompactOverlay);
+
+        public bool IsCompactOverlay => ApplicationView.GetForCurrentView().ViewMode == ApplicationViewMode.CompactOverlay;
+
+        public Task<bool> TryExitCompactOverlayAsync()
+        {
+            return ApplicationView.GetForCurrentView().TryEnterViewModeAsync(ApplicationViewMode.Default).AsTask();
+        }
+
+        /// <summary>
+        /// Mouse rather than touch. This follows tablet mode, not whether a mouse is attached.
+        /// </summary>
+        public bool IsMouseInteraction => UIViewSettings.GetForCurrentView().UserInteractionMode == UserInteractionMode.Mouse;
+
+        /// <summary>
+        /// The title bar's own colours, for a window that puts something dark behind it. Null puts
+        /// each one back to the system's.
+        /// </summary>
+        public void SetTitleBarForeground(Color? foreground)
+        {
+            var titlebar = ApplicationView.GetForCurrentView().TitleBar;
+            titlebar.ForegroundColor = foreground;
+            titlebar.ButtonForegroundColor = foreground;
+        }
+
+        public bool ExtendViewIntoTitleBar
+        {
+            get => CoreApplication.GetCurrentView().TitleBar.ExtendViewIntoTitleBar;
+            set => CoreApplication.GetCurrentView().TitleBar.ExtendViewIntoTitleBar = value;
+        }
+
+        /// <summary>
+        /// How much of the window the system's caption buttons take on each side. Both, because
+        /// which side they sit on follows the flow direction.
+        /// </summary>
+        public double SystemOverlayLeftInset => CoreApplication.GetCurrentView().TitleBar.SystemOverlayLeftInset;
+
+        public double SystemOverlayRightInset => CoreApplication.GetCurrentView().TitleBar.SystemOverlayRightInset;
+
+        public double TitleBarHeight => CoreApplication.GetCurrentView().TitleBar.Height;
+
+        /// <summary>
+        /// The media keys and the volume flyout's now-playing panel. Static, and so the calling
+        /// thread's: the controls belong to the view that asks for them, and the playback service
+        /// asks from whichever one it was started on.
+        /// </summary>
+        public static Windows.Media.SystemMediaTransportControls GetSystemMediaTransportControls()
+        {
+            return Windows.Media.SystemMediaTransportControls.GetForCurrentView();
+        }
+
+        private void OnTitleBarChanged(CoreApplicationViewTitleBar sender, object args)
+        {
+            TitleBarChanged?.Invoke(this, args);
         }
 
         public void SetTitleBar(UIElement titleBar)
@@ -698,7 +771,7 @@ namespace Telegram.Navigation
             ReleaseAndClose();
         }
 
-#if NET9_0_OR_GREATER
+#if NET9_0_OR_GREATER || true
         private async void ReleaseAndClose()
         {
             // Order matters throughout, and every step depends on the one before it. ReleaseNative
@@ -772,6 +845,8 @@ namespace Telegram.Navigation
         {
             // Replacing the window content to trigger Unloaded on the current tree
             window.Content = new Border();
+
+            NativeUtils.PrepareCoreWindowClose(window.CoreWindow);
             window.Close();
         }
 
@@ -798,9 +873,8 @@ namespace Telegram.Navigation
         }
 
         /// <summary>
-        /// The one member of this class with no Win32 counterpart. A thread-static "the window on
-        /// this thread" answers something only while a thread hosts exactly one window, which is a
-        /// UWP guarantee and not an islands one - see item 0.10 of the notes.
+        /// A thread-static "the window on this thread" answers something only while a thread hosts
+        /// exactly one window, which is a UWP guarantee.
         /// </summary>
         [ThreadStatic]
         private static WindowContext _current;

@@ -182,7 +182,7 @@ namespace Telegram.Controls
 
         /// <summary>
         /// Wired once, here, rather than in each root: what raises these is the part that differs
-        /// between a CoreWindow and an island host, and no root should have to know.
+        /// between a CoreWindow and a WinUI window, and no root should have to know.
         ///
         /// OnLoaded rather than the constructor or the raw Loaded event: roots used to subscribe
         /// from their constructors and never unsubscribe, keeping themselves reachable from the
@@ -201,9 +201,15 @@ namespace Telegram.Controls
                 window.VisibleBoundsChanged += OnVisibleBoundsChangedCore;
                 window.CloseRequested += OnCloseRequestedCore;
                 window.Closed += OnClosedCore;
+                window.TitleBarChanged += OnTitleBarChangedCore;
             }
 
             OnLoaded();
+
+            if (Window != null)
+            {
+                OnWindowTitleBarChanged();
+            }
         }
 
         protected virtual void OnLoaded()
@@ -220,6 +226,7 @@ namespace Telegram.Controls
                 window.VisibleBoundsChanged -= OnVisibleBoundsChangedCore;
                 window.CloseRequested -= OnCloseRequestedCore;
                 window.Closed -= OnClosedCore;
+                window.TitleBarChanged -= OnTitleBarChangedCore;
             }
 
             OnUnloaded();
@@ -253,7 +260,7 @@ namespace Telegram.Controls
         // Neither carries a payload worth forwarding: the one caller of Consolidated ignored its
         // args, and the one caller of VisibleBoundsChanged wanted IsFullScreenMode, which the
         // WindowContext already exposes. So ApplicationViewConsolidatedEventArgs - another type
-        // an island host could not construct - stops here.
+        // WinUI could not construct - stops here.
         private void OnClosedCore(object sender, EventArgs args)
         {
             _closed = true;
@@ -273,6 +280,11 @@ namespace Telegram.Controls
         private void OnVisibleBoundsChangedCore(object sender, object args)
         {
             OnWindowVisibleBoundsChanged();
+        }
+
+        private void OnTitleBarChangedCore(object sender, object args)
+        {
+            OnWindowTitleBarChanged();
         }
 
         protected virtual void OnWindowActivated(bool active)
@@ -296,12 +308,34 @@ namespace Telegram.Controls
         }
 
         /// <summary>
+        /// The caption buttons' insets, read off <see cref="Window"/>. Called once on load and then
+        /// on every change, and never after unload, when Window may already be gone.
+        /// </summary>
+        protected virtual void OnWindowTitleBarChanged()
+        {
+        }
+
+        /// <summary>
         /// Caption buttons drawn white on transparent, for a root that paints its own dark
         /// chrome behind them. Opt-in: it is wrong for anything following the app theme.
         /// </summary>
-        protected static void UseDarkCaptionButtons()
+        // Instance rather than static, for the WinUI 3 flavour's sake: there is no "current view"
+        // to ask, and this content already knows the window it belongs to. All three callers are
+        // instance methods, so the call sites are unchanged.
+        protected void UseDarkCaptionButtons()
         {
+#if WINUI3
+            // Through this content's own window - never WindowContext.Current, which is
+            // thread-static and answers for whichever window was created last.
+            // WindowContext.UpdateTitleBar does the theme-following version of this.
+            var titleBar = Window?.AppWindowTitleBar;
+            if (titleBar == null)
+            {
+                return;
+            }
+#else
             var titleBar = ApplicationView.GetForCurrentView().TitleBar;
+#endif
             titleBar.ButtonBackgroundColor = Colors.Transparent;
             titleBar.ButtonForegroundColor = Colors.White;
             titleBar.ButtonInactiveBackgroundColor = Colors.Transparent;

@@ -22,10 +22,12 @@ using Telegram.PureGram.Gates;
 using Telegram.ViewModels;
 using Telegram.Views;
 using Windows.Data.Xml.Dom;
-using Windows.Storage;
 using Windows.UI.Notifications;
 using Windows.UI.Xaml;
 using Windows.UI.Xaml.Controls;
+#if UNPACKAGED
+using System.Security;
+#endif
 
 namespace Telegram.Services
 {
@@ -79,7 +81,7 @@ namespace Telegram.Services
 
         private static async void RemoveCollections()
         {
-            if (AppSettings.HasRemovedCollections)
+            if (AppSettings.HasRemovedCollections || !ApiInfo.HasPackageIdentity)
             {
                 return;
             }
@@ -113,6 +115,14 @@ namespace Telegram.Services
 
         private void UpdateUnreadCount(int count)
         {
+#if UNPACKAGED
+            if (!ApiInfo.HasPackageIdentity)
+            {
+                TaskbarButton.SetCount(count);
+                return;
+            }
+#endif
+
             try
             {
                 var updater = BadgeUpdateManager.CreateBadgeUpdaterForApplication("App");
@@ -418,9 +428,17 @@ namespace Telegram.Services
 
         public void Handle(UpdateActiveNotifications update)
         {
+            // Without an id there is no history to ask, and the failure branch below would take
+            // that as every notification being gone.
+            var applicationId = Toast.ApplicationId;
+            if (applicationId == null)
+            {
+                return;
+            }
+
             try
             {
-                var history = ToastNotificationManager.History.GetHistory();
+                var history = ToastNotificationManager.History.GetHistory(applicationId);
                 var hash = new HashSet<string>();
 
                 foreach (var item in history)
@@ -468,11 +486,15 @@ namespace Telegram.Services
         {
             try
             {
-                var history = ToastNotificationManager.History;
-
-                foreach (var removed in update.RemovedNotificationIds)
+                var applicationId = Toast.ApplicationId;
+                if (applicationId != null)
                 {
-                    history.Remove($"{removed}", $"{_clientService.SessionId}_{update.NotificationGroupId}");
+                    var history = ToastNotificationManager.History;
+
+                    foreach (var removed in update.RemovedNotificationIds)
+                    {
+                        history.Remove($"{removed}", $"{_clientService.SessionId}_{update.NotificationGroupId}", applicationId);
+                    }
                 }
             }
             catch
@@ -656,6 +678,12 @@ namespace Telegram.Services
 
         private void UpdateToast(string caption, string message, string account, bool suppressPopup, bool silent, Td.Api.File soundFile, string launch, string tag, string group, string picture, string date, bool canReply, DateTimeOffset? expirationTime = null)
         {
+            var applicationId = Toast.ApplicationId;
+            if (applicationId == null)
+            {
+                return;
+            }
+
             var xml = $"<toast launch='{launch}' displayTimestamp='{date}'>";
             xml += "<visual><binding template='ToastGeneric'>";
 
@@ -707,7 +735,7 @@ namespace Telegram.Services
 
             try
             {
-                var notifier = ToastNotificationManager.CreateToastNotifier("App");
+                var notifier = ToastNotificationManager.CreateToastNotifier(applicationId);
                 var document = new XmlDocument();
                 document.LoadXml(xml);
 
@@ -890,7 +918,16 @@ namespace Telegram.Services
                 var photo = chat.Photo;
                 if (photo != null && photo.Small.Local.IsDownloadingCompleted)
                 {
-                    var relative = Path.GetRelativePath(ApplicationData.Current.LocalFolder.Path, photo.Small.Local.Path);
+#if UNPACKAGED
+                    // ms-appdata resolves only for a package. Escaped because it goes into an
+                    // attribute as is, and a path can hold an apostrophe or an ampersand.
+                    if (!ApiInfo.HasPackageIdentity)
+                    {
+                        return SecurityElement.Escape(new Uri(photo.Small.Local.Path).AbsoluteUri);
+                    }
+#endif
+
+                    var relative = Path.GetRelativePath(AppPaths.LocalPath, photo.Small.Local.Path);
                     return "ms-appdata:///local/" + relative.Replace('\\', '/');
                 }
             }

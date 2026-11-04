@@ -17,7 +17,6 @@ using Windows.UI.Xaml.Controls.Primitives;
 using Windows.UI.Xaml.Hosting;
 using Windows.UI.Xaml.Media;
 using Windows.UI.Xaml.Media.Animation;
-using Windows.UI.Xaml.Shapes;
 
 namespace Telegram.Controls
 {
@@ -28,7 +27,7 @@ namespace Telegram.Controls
         private Grid ValueRoot;
         private Canvas ThumbRoot;
         private Grid Thumb;
-        private Path Arrow;
+        private XamlPath Arrow;
 
         private DirectRectangleClip2 _thumbClip;
         private DirectRectangleClip2 _valueClip;
@@ -57,7 +56,7 @@ namespace Telegram.Controls
             ValueRoot = GetTemplateChild(nameof(ValueRoot)) as Grid;
             ThumbRoot = GetTemplateChild(nameof(ThumbRoot)) as Canvas;
             Thumb = GetTemplateChild(nameof(Thumb)) as Grid;
-            Arrow = GetTemplateChild(nameof(Arrow)) as Path;
+            Arrow = GetTemplateChild(nameof(Arrow)) as XamlPath;
 
             ElementCompositionPreview.SetIsTranslationEnabled(Arrow, true);
 
@@ -100,8 +99,6 @@ namespace Telegram.Controls
             Exit = 2
         }
 
-        private PointerState _animateState;
-
         private double _animateTo;
         private TransitionState _transition;
 
@@ -122,7 +119,7 @@ namespace Telegram.Controls
             anim.To = to;
             anim.Duration = TimeSpan.FromMilliseconds(333);
             anim.EnableDependentAnimation = true;
-            anim.EasingFunction = new Windows.UI.Xaml.Media.Animation.CubicEase
+            anim.EasingFunction = new CubicEase
             {
                 EasingMode = EasingMode.EaseInOut
             };
@@ -180,7 +177,6 @@ namespace Telegram.Controls
         protected override void OnValueChanged(double oldValue, double newValue)
         {
             _newValue = newValue;
-            _animateState = PointerState.Released;
 
             base.OnValueChanged(oldValue, newValue);
 

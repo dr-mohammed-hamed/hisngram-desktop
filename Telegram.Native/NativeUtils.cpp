@@ -10,9 +10,15 @@
 
 #include "FatalError.h"
 
+#ifdef WINUI3
+#include "AppModelPaths.h"
+#include <psapi.h>
+#endif
+
 #include <atomic>
 #include <roerrorapi.h>
 #include <detours.h>
+#include <dxgi1_4.h>
 
 #include <winrt/Windows.Foundation.h>
 #include <winrt/Windows.Foundation.Collections.h>
@@ -183,6 +189,7 @@ namespace winrt::Telegram::Native::implementation
         }
     }
 
+#ifndef WINUI3
     IXamlDirectObject NativeUtils::AddRunToCollection(XamlDirect direct, IXamlDirectObject inlines, hstring text, FlowDirection direction, TextStyle style, FontFamily fontFamily, double fontSize)
     {
         auto run = direct.CreateInstance(XamlTypeIndex::Run);
@@ -275,6 +282,7 @@ namespace winrt::Telegram::Native::implementation
         direct.AddToCollection(inlines, run);
         return run;
     }
+#endif
 
     // combase declares neither entry point in a public header, so these are the signatures its
     // exports carry. Both are __cdecl/__stdcall as declared, which only matters on x86.
@@ -933,6 +941,101 @@ namespace winrt::Telegram::Native::implementation
         return 0;
     }
 
+    void NativeUtils::GetMemoryUsage(uint64_t& privateCommit, uint64_t& sharedCommit, uint64_t& dedicatedVideo, uint64_t& sharedVideo, uint32_t& handles)
+    {
+        privateCommit = 0;
+        sharedCommit = 0;
+        dedicatedVideo = 0;
+        sharedVideo = 0;
+        handles = 0;
+
+        DWORD count;
+
+        if (GetProcessHandleCount(GetCurrentProcess(), &count))
+        {
+            handles = count;
+        }
+
+#ifdef WINUI3
+        // ProcessAppMemoryInfo reports the job the process is in, which for a package is the
+        // package's own. Without one it is whatever job the launcher made - Visual Studio puts
+        // everything it starts in one - so the process is asked directly instead.
+        if (!AppModel::HasPackageIdentity())
+        {
+            PROCESS_MEMORY_COUNTERS_EX2 counters{};
+
+            if (GetProcessMemoryInfo(GetCurrentProcess(), reinterpret_cast<PROCESS_MEMORY_COUNTERS*>(&counters), sizeof(counters)))
+            {
+                privateCommit = counters.PrivateUsage;
+                sharedCommit = counters.SharedCommitUsage;
+            }
+            // Windows 10 builds older than the shared commit counter refuse the larger structure.
+            else if (GetProcessMemoryInfo(GetCurrentProcess(), reinterpret_cast<PROCESS_MEMORY_COUNTERS*>(&counters), sizeof(PROCESS_MEMORY_COUNTERS_EX)))
+            {
+                privateCommit = counters.PrivateUsage;
+            }
+        }
+        else
+#endif
+        {
+            // The query behind MemoryManager.AppMemoryUsage, which is TotalCommitUsage.
+            APP_MEMORY_INFORMATION info;
+
+            if (GetProcessInformation(GetCurrentProcess(), ProcessAppMemoryInfo, &info, sizeof(info)))
+            {
+                privateCommit = info.PrivateCommitUsage;
+                sharedCommit = info.TotalCommitUsage - info.PrivateCommitUsage;
+            }
+        }
+
+        // Every window's thread polls this, and a factory goes stale when an adapter is added,
+        // removed or reset.
+        static winrt::slim_mutex lock;
+        static winrt::com_ptr<IDXGIFactory4> factory;
+
+        winrt::slim_lock_guard const guard(lock);
+
+        if (factory == nullptr || !factory->IsCurrent())
+        {
+            factory = nullptr;
+
+            if (FAILED(CreateDXGIFactory2(0, IID_PPV_ARGS(factory.put()))))
+            {
+                return;
+            }
+        }
+
+        winrt::com_ptr<IDXGIAdapter1> adapter;
+
+        for (UINT i = 0; SUCCEEDED(factory->EnumAdapters1(i, adapter.put())); ++i)
+        {
+            auto adapter3 = adapter.try_as<IDXGIAdapter3>();
+            adapter = nullptr;
+
+            DXGI_QUERY_VIDEO_MEMORY_INFO local;
+            DXGI_QUERY_VIDEO_MEMORY_INFO nonLocal;
+
+            if (adapter3 == nullptr
+                || FAILED(adapter3->QueryVideoMemoryInfo(0, DXGI_MEMORY_SEGMENT_GROUP_LOCAL, &local))
+                || FAILED(adapter3->QueryVideoMemoryInfo(0, DXGI_MEMORY_SEGMENT_GROUP_NON_LOCAL, &nonLocal)))
+            {
+                continue;
+            }
+
+            // An integrated GPU and WARP report system memory as their local group and no
+            // non-local one at all: that local usage is RAM, not VRAM.
+            if (nonLocal.Budget != 0)
+            {
+                dedicatedVideo += local.CurrentUsage;
+                sharedVideo += nonLocal.CurrentUsage;
+            }
+            else
+            {
+                sharedVideo += local.CurrentUsage;
+            }
+        }
+    }
+
     winrt::Telegram::Native::TextDirectionality NativeUtils::GetDirectionality(hstring const& value)
     {
         return GetDirectionality(value, 0, value.size());
@@ -1234,6 +1337,7 @@ namespace winrt::Telegram::Native::implementation
         return result != E_NOTIMPL;
     }
 
+    // The override holds for the calling thread. That is one view on UWP and every window on WinUI.
     void NativeUtils::OverrideScaleForCurrentView(int32_t value)
     {
         InternalsRT::Core::Windowing::CoreWindowHelpers::OverrideDpiForCurrentThread(value * 96.0f / 100.0f);
@@ -1242,6 +1346,76 @@ namespace winrt::Telegram::Native::implementation
     int32_t NativeUtils::GetScaleForCurrentView()
     {
         return InternalsRT::Core::Windowing::CoreWindowHelpers::GetDpiForCurrentThread() / 96.0f * 100.0f;
+    }
+
+    // The CoreWindow procedure passes a message on to DefWindowProc only if XAML's subclass, which
+    // runs first, did not mark it handled, and XAML removes that subclass without clearing the mark.
+    // When WM_PAINT, which XAML handles, is the last message to go through it - it races the style
+    // change of the close - the window's destroy messages never reach DefWindowProc. The window
+    // services are then never run down, the drag and drop manager they hold keeps an agile reference
+    // into the view's apartment, and RoUninitialize waits for it forever.
+    //
+    // A WM_NULL after each message, which XAML does not handle, leaves the mark clear whatever comes
+    // last. Only at the outermost level: a nested message already overwrites the mark of the one it
+    // interrupts, and clearing it there too would forward a handled message to DefWindowProc. XAML
+    // restores the procedure it replaced without looking for one above its own, so unhooking drops
+    // this one too; the WM_NCDESTROY branch is for a window it never subclassed.
+    namespace
+    {
+        using PFN_WndProc = LRESULT(CALLBACK*)(HWND, UINT, WPARAM, LPARAM);
+        using PFN_SetWindowLongPtrW = LONG_PTR(WINAPI*)(HWND, int, LONG_PTR);
+        using PFN_CallWindowProcW = LRESULT(WINAPI*)(PFN_WndProc, HWND, UINT, WPARAM, LPARAM);
+
+        constexpr int WindowProcIndex = -4; // GWLP_WNDPROC
+
+        struct ClosingWindowProc
+        {
+            static inline thread_local PFN_WndProc Next = nullptr;
+            static inline thread_local uint32_t Depth = 0;
+
+            static inline const LibraryInstance User32{ L"User32.dll", 0x00000001 };
+            static inline const auto SetProc = User32.GetMethod<PFN_SetWindowLongPtrW>("SetWindowLongPtrW");
+            static inline const auto CallProc = User32.GetMethod<PFN_CallWindowProcW>("CallWindowProcW");
+
+            static LRESULT CALLBACK Proc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam)
+            {
+                const auto next = Next;
+
+                if (message == WM_NCDESTROY)
+                {
+                    Next = nullptr;
+                    SetProc(hwnd, WindowProcIndex, reinterpret_cast<LONG_PTR>(next));
+
+                    return CallProc(next, hwnd, message, wParam, lParam);
+                }
+
+                ++Depth;
+                const auto result = CallProc(next, hwnd, message, wParam, lParam);
+
+                if (--Depth == 0 && message != WM_NULL)
+                {
+                    CallProc(next, hwnd, WM_NULL, 0, 0);
+                }
+
+                return result;
+            }
+        };
+    }
+
+    // No CoreWindow in a desktop process, so nothing calls this here.
+    void NativeUtils::PrepareCoreWindowClose(winrt::Windows::UI::Core::CoreWindow const& window)
+    {
+#ifndef WINUI3
+        if (ClosingWindowProc::Next != nullptr || ClosingWindowProc::SetProc == nullptr || ClosingWindowProc::CallProc == nullptr)
+        {
+            return;
+        }
+
+        const auto hwnd = reinterpret_cast<HWND>(InternalsRT::Core::Windowing::CoreWindowHelpers::GetHwnd(window));
+        const auto previous = ClosingWindowProc::SetProc(hwnd, WindowProcIndex, reinterpret_cast<LONG_PTR>(&ClosingWindowProc::Proc));
+
+        ClosingWindowProc::Next = reinterpret_cast<PFN_WndProc>(previous);
+#endif
     }
 
     void NativeUtils::Crash()

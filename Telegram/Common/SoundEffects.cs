@@ -7,7 +7,6 @@
 
 using Telegram.Native.Media;
 using Telegram.Td.Api;
-using Windows.ApplicationModel;
 
 namespace Telegram.Common
 {
@@ -85,7 +84,7 @@ namespace Telegram.Common
 
         private static void PlayAsset(string name, int loopCount, SoundCategory category)
         {
-            _assets ??= System.IO.Path.Combine(Package.Current.InstalledLocation.Path, "Assets", "Audio");
+            _assets ??= System.IO.Path.Combine(AppPaths.InstalledPath, "Assets", "Audio");
             SoundPlayer.Play(System.IO.Path.Combine(_assets, name), loopCount, category);
         }
     }

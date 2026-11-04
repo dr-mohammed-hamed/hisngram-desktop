@@ -18,8 +18,6 @@ using System.Threading.Tasks;
 using Telegram.Navigation.Services;
 using Telegram.Td.Api;
 using WalletEngine;
-using Windows.ApplicationModel;
-using Windows.Storage;
 using EngineSendMessage = WalletEngine.SendMessage;
 // Both halves define a SendMessage - TDLib's is the function that sends a chat message - and this
 // file is the one place they meet.
@@ -234,7 +232,7 @@ namespace Telegram.Services.Wallet
             // own: the two belong to the same account and should be found, backed up and deleted
             // together.
             _path = Path.Combine(
-                ApplicationData.Current.LocalFolder.Path,
+                AppPaths.LocalPath,
                 _clientService.SessionId.ToString(),
                 "wallet");
 
@@ -350,7 +348,7 @@ namespace Telegram.Services.Wallet
             {
                 if (_recoveryWords == null)
                 {
-                    var path = Path.Combine(Windows.ApplicationModel.Package.Current.InstalledLocation.Path, "Assets", "Ton", "wordlist_en.txt");
+                    var path = Path.Combine(AppPaths.InstalledPath, "Assets", "Ton", "wordlist_en.txt");
                     _recoveryWords = File.ReadAllLines(path, Encoding.UTF8);
                 }
 
@@ -2294,7 +2292,7 @@ namespace Telegram.Services.Wallet
 
         private static TonConnectDevice Device()
         {
-            var version = Package.Current.Id.Version;
+            var version = AppIdentity.Version;
 
             return new TonConnectDevice(TonConnectDevicePlatform.Windows, "PureGram",
                 string.Format("{0}.{1}.{2}", version.Major, version.Minor, version.Build));

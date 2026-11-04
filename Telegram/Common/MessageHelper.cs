@@ -36,9 +36,7 @@ using Telegram.Views.Premium.Popups;
 using Telegram.Views.Settings;
 using Telegram.Views.Stars.Popups;
 using Telegram.Views.Wallet.Popups;
-using Windows.ApplicationModel;
 using Windows.ApplicationModel.DataTransfer;
-using Windows.ApplicationModel.Resources.Core;
 using Windows.Foundation;
 using Windows.Storage;
 using Windows.Storage.Streams;
@@ -1883,7 +1881,7 @@ namespace Telegram.Common
                 var confirm = await navigation.ShowPopupAsync(info.Text, Strings.AppName, Strings.OK, info.NeedUpdateApplication ? Strings.UpdateApp : null);
                 if (confirm == ContentDialogResult.Secondary)
                 {
-                    await Launcher.LaunchUriAsync(new Uri("ms-windows-store://pdp/?PFN=" + Package.Current.Id.FamilyName));
+                    await Launcher.LaunchUriAsync(new Uri("ms-windows-store://pdp/?PFN=" + AppIdentity.FamilyName));
                 }
             }
         }
@@ -2003,9 +2001,6 @@ namespace Telegram.Common
                     {
                         WindowContext.ForEach(window =>
                         {
-                            ResourceContext.GetForCurrentView().Reset();
-                            ResourceContext.GetForViewIndependentUse().Reset();
-
                             if (window.Content is FrameworkElement frameworkElement)
                             {
                                 //window.CoreWindow.FlowDirection = _localeService.FlowDirection == FlowDirection.RightToLeft
@@ -2533,9 +2528,12 @@ namespace Telegram.Common
             else if (text != null)
             {
                 // A keyboard request carries no position, so the menu comes from the selection or
-                // from the link that holds focus. DirectTextBlock has no counterpart: a link there
-                // is a range of a layout, and focus never reaches one.
+                // from the link that holds focus.
                 Hyperlink_ContextRequested(flyout, navigation, service, text, args, message);
+            }
+            else if (sender is DirectTextBlock direct && direct.GetFocusedEntity() is TextEntityClickEventArgs focused)
+            {
+                Hyperlink_ContextRequested(flyout, navigation, service, focused, message);
             }
 
             // Transient: we don't want to unfocus the text are when the context menu gets opened.

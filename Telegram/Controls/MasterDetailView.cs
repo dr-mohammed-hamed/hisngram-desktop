@@ -16,7 +16,12 @@ using Telegram.Controls.Chats;
 using Telegram.Navigation;
 using Telegram.Navigation.Services;
 using Telegram.Services;
+using Telegram.Td.Api;
 using Telegram.Views;
+#if WINUI3
+using Microsoft.UI.Windowing;
+using Telegram.Host;
+#endif
 using Windows.Graphics.Display;
 using Windows.UI;
 using Windows.UI.Composition;
@@ -60,6 +65,10 @@ namespace Telegram.Controls
 
         private HostedPage _titlePage;
 
+        // Apart from _titlePage, which follows only the pages that show the header.
+        private HostedPage _windowTitlePage;
+        private ISession _windowTitleSession;
+
         private ListViewBase _scrollingHostList;
         private ScrollViewer _scrollingHostViewer;
 
@@ -90,6 +99,15 @@ namespace Telegram.Controls
                 service.BackStackChanged += OnBackStackChanged;
                 service.Navigated += OnNavigated;
             }
+
+            // With or without a master: a standalone window has none, and its title is this too.
+            service.Navigated += OnWindowTitleNavigated;
+
+            _windowTitleSession = service.Session;
+            _windowTitleSession.PropertyChanged += OnWindowTitleSessionChanged;
+
+            // A standalone window has navigated before it gets here.
+            WatchWindowTitle(DetailFrame.Content as HostedPage);
         }
 
         public bool HasMaster { get; private set; }
@@ -103,7 +121,16 @@ namespace Telegram.Controls
                 NavigationService.FrameFacade.BackRequested -= OnBackRequested;
                 NavigationService.BackStackChanged -= OnBackStackChanged;
                 NavigationService.Navigated -= OnNavigated;
+                NavigationService.Navigated -= OnWindowTitleNavigated;
             }
+
+            if (_windowTitleSession != null)
+            {
+                _windowTitleSession.PropertyChanged -= OnWindowTitleSessionChanged;
+                _windowTitleSession = null;
+            }
+
+            WatchWindowTitle(null);
 
             if (AdaptivePanel != null)
             {
@@ -802,6 +829,69 @@ namespace Telegram.Controls
             }
         }
 
+        private void OnWindowTitleNavigated(object sender, NavigatedEventArgs e)
+        {
+            WatchWindowTitle(e.Content as HostedPage);
+        }
+
+        private void WatchWindowTitle(HostedPage hosted)
+        {
+            if (_windowTitlePage != hosted)
+            {
+                if (_windowTitlePage != null)
+                {
+                    _windowTitlePage.TitleChanged -= OnWindowTitlePageChanged;
+                }
+
+                _windowTitlePage = hosted;
+
+                if (hosted != null)
+                {
+                    hosted.TitleChanged += OnWindowTitlePageChanged;
+                }
+            }
+
+            UpdateWindowTitle();
+        }
+
+        private void OnWindowTitlePageChanged(object sender, EventArgs e)
+        {
+            UpdateWindowTitle();
+        }
+
+        private void OnWindowTitleSessionChanged(object sender, PropertyChangedEventArgs e)
+        {
+            // Raised on the main thread, which on UWP is not this view's unless it is the main view.
+            if (e.PropertyName == nameof(ISession.UnreadCount))
+            {
+                this.BeginOnUIThread(UpdateWindowTitle);
+            }
+        }
+
+        private void UpdateWindowTitle()
+        {
+            // Null once disposed, and a dispatched update can still arrive after.
+            var session = _windowTitleSession;
+            if (session == null || !session.ClientService.TryGetUser(session.UserId, out User user))
+            {
+                return;
+            }
+
+            var title = user.FullName();
+
+            if (_windowTitlePage is IChatPage && !string.IsNullOrEmpty(_windowTitlePage.Title))
+            {
+                title = _windowTitlePage.Title + " @ " + title;
+            }
+
+            if (session.UnreadCount > 0)
+            {
+                title += " (" + session.UnreadCount + ")";
+            }
+
+            NavigationService.Window.Title = title;
+        }
+
         private void OnBackStackChanged(object sender, EventArgs e)
         {
             // The template parts do not exist yet, and OnApplyTemplate replays the current
@@ -877,11 +967,29 @@ namespace Telegram.Controls
         {
             get
             {
+#if WINUI3
+                // DisplayInformation.GetForCurrentView throws outright here - "must be called on a
+                // thread that is associated with a CoreWindow" - and there is no current view to
+                // replace it with, because this is a static and WindowContext.Current is not an
+                // answer on a host that puts every window on one thread.
+                //
+                // So: the primary display and the system scale. That is exact on one monitor and an
+                // approximation on several - it is Chrome's max_size, a coarse cap on how far a pan
+                // may travel, so being off by another monitor's size changes the feel of nothing
+                // until the window is on the smaller screen. Making it exact means giving the three
+                // callers an element to resolve their own display from.
+                var bounds = DisplayArea.Primary.OuterBounds;
+                var scale = Win32.GetDpiForSystem() / 96.0;
+
+                var width = bounds.Width / scale;
+                var height = bounds.Height / scale;
+#else
                 var display = DisplayInformation.GetForCurrentView();
                 var scale = display.RawPixelsPerViewPixel;
 
                 var width = display.ScreenWidthInRawPixels / scale;
                 var height = display.ScreenHeightInRawPixels / scale;
+#endif
 
                 return (float)Math.Max(width, height);
             }

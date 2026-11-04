@@ -28,7 +28,7 @@ using Windows.UI.Xaml.Media;
 
 namespace Telegram.Views.Wallet.Popups
 {
-    public sealed partial class WalletSharePopup : ContentPopup
+    public sealed partial class WalletSharePopup : ModalPopup
     {
         private readonly IClientService _clientService;
         private readonly IWalletService _wallet;
@@ -84,14 +84,6 @@ namespace Telegram.Views.Wallet.Popups
                     Foreground = new SolidColorBrush(index % 2 == 0 ? Colors.Black : Color.FromArgb(0xFF, 0x7A, 0x7A, 0x7A))
                 });
             }
-        }
-
-        private async void ContentDialog_PrimaryButtonClick(ContentDialog sender, ContentDialogButtonClickEventArgs args)
-        {
-        }
-
-        private void ContentDialog_SecondaryButtonClick(ContentDialog sender, ContentDialogButtonClickEventArgs args)
-        {
         }
 
         // A TON address in its user-friendly form, and the four-character groups
@@ -537,7 +529,7 @@ namespace Telegram.Views.Wallet.Popups
     /// The panel's own bounds are the path. Glyphs are drawn outside those bounds, so size it
     /// to the card plus the outset you want (a negative Margin over the card is the easy way).
     /// </summary>
-    public sealed class RingTextPresenter : Panel
+    public sealed partial class RingTextPresenter : Panel
     {
         private struct Cell
         {
@@ -670,7 +662,7 @@ namespace Telegram.Views.Wallet.Popups
                         // Rotated elements should not be snapped to the layout grid; rounding
                         // makes the ring wobble.
                         UseLayoutRounding = false,
-                        TextLineBounds = Windows.UI.Xaml.TextLineBounds.Tight
+                        TextLineBounds = TextLineBounds.Tight
                     };
 
                     var transform = new MatrixTransform();

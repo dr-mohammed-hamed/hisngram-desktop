@@ -34,8 +34,6 @@ using Windows.Foundation;
 using Windows.Storage;
 using Windows.Storage.Pickers;
 using Windows.UI.Composition;
-using Windows.UI.Core;
-using Windows.UI.Text;
 using Windows.UI.Xaml;
 using Windows.UI.Xaml.Automation;
 using Windows.UI.Xaml.Controls;
@@ -875,7 +873,7 @@ namespace Telegram.Views.Popups
             }
 
             _flushScheduled = true;
-            _ = Dispatcher.RunAsync(CoreDispatcherPriority.Low, Flush);
+            this.PostOnUIThread(Flush, low: true);
         }
 
         private void Flush()

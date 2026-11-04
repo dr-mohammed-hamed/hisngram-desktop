@@ -12,6 +12,7 @@ using System.Threading.Tasks;
 using Telegram.Common;
 using Telegram.Converters;
 using Telegram.Native.Media;
+using Telegram.Navigation;
 using Telegram.Streams;
 using Telegram.Td.Api;
 using Telegram.ViewModels;
@@ -290,7 +291,7 @@ namespace Telegram.Services
 
             try
             {
-                _transport = WM.SystemMediaTransportControls.GetForCurrentView();
+                _transport = WindowContext.GetSystemMediaTransportControls();
                 _transportQueue = DispatcherQueue.GetForCurrentThread();
 
                 _transport.AutoRepeatMode = ToAutoRepeatMode(_isRepeatEnabled);

@@ -5,6 +5,7 @@
 // file LICENSE or copy at https://www.gnu.org/licenses/gpl-3.0.txt)
 //
 
+using Microsoft.Graphics.Canvas.Geometry;
 using System;
 using System.Numerics;
 using System.Threading.Tasks;
@@ -14,16 +15,15 @@ using Telegram.Native.Graphics;
 using Telegram.Services;
 using Telegram.Streams;
 using Telegram.Td.Api;
-using Windows.Foundation;
 using Windows.Storage.Streams;
 using Windows.UI;
 using Windows.UI.Composition;
-using Windows.UI.Xaml;
 using Windows.UI.Xaml.Automation;
 using Windows.UI.Xaml.Controls;
 using Windows.UI.Xaml.Hosting;
 using Windows.UI.Xaml.Input;
 using Windows.UI.Xaml.Media;
+using Windows.UI.Xaml.Media.Imaging;
 using Windows.UI.Xaml.Shapes;
 
 namespace Telegram.Controls.Wallet
@@ -698,12 +698,16 @@ namespace Telegram.Controls.Wallet
                 _visual.Size = new Vector2(BaseSize + margin * 2);
                 _visual.Offset = new Vector3(-margin, -margin, 0);
 
-                // The card's face; Apply moves it into the sprite's space as the sticker moves.
-                var face = compositor.CreateRoundedRectangleGeometry();
-                face.Size = new Vector2(WalletStickerLayer.FaceWidth, WalletStickerLayer.FaceHeight);
-                face.CornerRadius = new Vector2(WalletStickerLayer.CornerRadius);
+                // The card's face less its chip; Apply moves it into the sprite's space as the
+                // sticker moves. Rooted with using: Win2D's UWP projection has no GC.KeepAlive.
+                var chip = WalletStickerLayer.ChipRect;
+                var chipRadius = WalletStickerLayer.ChipCornerRadius;
 
-                _clip = compositor.CreateGeometricClip(face);
+                using var face = CanvasGeometry.CreateRoundedRectangle(null, 0, 0, WalletStickerLayer.FaceWidth, WalletStickerLayer.FaceHeight, WalletStickerLayer.CornerRadius, WalletStickerLayer.CornerRadius);
+                using var socket = CanvasGeometry.CreateRoundedRectangle(null, (float)chip.X, (float)chip.Y, (float)chip.Width, (float)chip.Height, chipRadius.X, chipRadius.Y);
+                using var cut = face.CombineWith(socket, Matrix3x2.Identity, CanvasGeometryCombine.Exclude);
+
+                _clip = compositor.CreateGeometricClip(compositor.CreatePathGeometry(new CompositionPath(cut)));
 
                 ElementCompositionPreview.SetElementChildVisual(this, _visual);
 
@@ -782,7 +786,7 @@ namespace Telegram.Controls.Wallet
                 Width = BaseSize,
                 Height = BaseSize,
                 FrameSize = new Windows.Foundation.Size(128, 128),
-                DecodeFrameType = Windows.UI.Xaml.Media.Imaging.DecodePixelType.Logical,
+                DecodeFrameType = DecodePixelType.Logical,
                 AutoPlay = false,
                 IsHitTestVisible = false
             };
