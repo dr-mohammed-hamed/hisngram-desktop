@@ -52,8 +52,6 @@ namespace Telegram.Services
 
         private void Initialize(bool active)
         {
-            var logFile = System.IO.Path.Combine(Windows.Storage.ApplicationData.Current.LocalFolder.Path, "trace.txt");
-            System.IO.File.AppendAllText(logFile, "Session.Initialize() started\n");
             _unreadCount = new DebouncedProperty<int>(200, UpdateUnreadCount, useBackgroundThread: true);
 
             Aggregator.Subscribe<UpdateUnreadMessageCount>(this, Handle)
@@ -62,12 +60,9 @@ namespace Telegram.Services
 
             IsActive = active;
 
-            System.IO.File.AppendAllText(logFile, "Session.Initialize() calling GetUnreadCount\n");
             var unreadCount = ClientService.GetUnreadCount(new ChatListMain());
-            System.IO.File.AppendAllText(logFile, "Session.Initialize() GetUnreadCount done\n");
             Handle(unreadCount.UnreadChatCount);
             Handle(unreadCount.UnreadMessageCount);
-            System.IO.File.AppendAllText(logFile, "Session.Initialize() completed\n");
         }
 
         public bool TryResolve<T>(out T result)

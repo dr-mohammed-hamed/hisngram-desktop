@@ -70,31 +70,15 @@ namespace Telegram
         /// </summary>
         public App()
         {
-            var logFile = System.IO.Path.Combine(Windows.Storage.ApplicationData.Current.LocalFolder.Path, "trace.txt");
-            try
-            {
-                System.IO.File.WriteAllText(logFile, "App() started\n");
-                AppSettings.Initialize();
-                System.IO.File.AppendAllText(logFile, "AppSettings.Initialize() done\n");
+            AppSettings.Initialize();
 #if !NET9_0_OR_GREATER
-                Native.GarbageCollectionMonitor.Initialize(GC.Collect, AppSettings.Diagnostics.DisableXamlGcCollect, AppSettings.Diagnostics.DisableMemoryPressure);
-                System.IO.File.AppendAllText(logFile, "GarbageCollectionMonitor done\n");
+            Native.GarbageCollectionMonitor.Initialize(GC.Collect, AppSettings.Diagnostics.DisableXamlGcCollect, AppSettings.Diagnostics.DisableMemoryPressure);
 #endif
-                WatchDog.Initialize();
-                System.IO.File.AppendAllText(logFile, "WatchDog.Initialize() done\n");
-                LifetimeService.Initialize();
-                System.IO.File.AppendAllText(logFile, "LifetimeService.Initialize() done\n");
+            WatchDog.Initialize();
+            LifetimeService.Initialize();
 
-                SetApplicationTheme(NightModeService.Current.GetCalculatedApplicationTheme());
-                System.IO.File.AppendAllText(logFile, "SetApplicationTheme done\n");
-                InitializeComponent();
-                System.IO.File.AppendAllText(logFile, "InitializeComponent done\n");
-            }
-            catch (Exception ex)
-            {
-                System.IO.File.AppendAllText(logFile, "CRASH in App(): " + ex.ToString() + "\n");
-                throw;
-            }
+            SetApplicationTheme(NightModeService.Current.GetCalculatedApplicationTheme());
+            InitializeComponent();
         }
 
         protected override void OnWindowActivated(WindowContext window, bool active)
@@ -216,8 +200,6 @@ namespace Telegram
 
         public override UIElement CreateRootElement(IActivatedEventArgs args, WindowContext window)
         {
-            var logFile = System.IO.Path.Combine(Windows.Storage.ApplicationData.Current.LocalFolder.Path, "trace.txt");
-            System.IO.File.AppendAllText(logFile, "CreateRootElement called\n");
             var sessionId = Toast.GetSession(args);
             if (sessionId != null)
             {
@@ -242,7 +224,7 @@ namespace Telegram
             {
                 FlowDirection = LocaleService.Current.FlowDirection
             };
-            System.IO.File.AppendAllText(logFile, "RootWindow created\n");
+
             return rootWin;
         }
 

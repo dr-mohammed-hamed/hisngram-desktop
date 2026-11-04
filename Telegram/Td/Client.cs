@@ -108,19 +108,14 @@ namespace Telegram.Td
 
         public Client(ClientResultHandler updateHandler)
         {
-            var logFile = System.IO.Path.Combine(Windows.Storage.ApplicationData.Current.LocalFolder.Path, "trace.txt");
-            System.IO.File.AppendAllText(logFile, "Client ctor calling td_create_client_id\n");
             _clientId = td_create_client_id();
-            System.IO.File.AppendAllText(logFile, $"td_create_client_id returned {_clientId}\n");
 
             if (updateHandler != null)
             {
                 _updateHandlers[_clientId] = updateHandler;
             }
 
-            System.IO.File.AppendAllText(logFile, "Client ctor calling Send GetOption(version)\n");
             Send(new GetOption("version"));
-            System.IO.File.AppendAllText(logFile, "Client ctor Send done\n");
         }
 
         public unsafe void Send(Function function, Action<Object>? handler = null)

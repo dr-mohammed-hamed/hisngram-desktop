@@ -24,7 +24,7 @@ namespace Telegram
             {
                 if (_logPath == null)
                 {
-                    _logPath = Path.Combine(ApplicationData.Current.LocalFolder.Path, "boot_trace.txt");
+                    _logPath = Path.Combine(AppPaths.LocalPath, "boot_trace.txt");
                 }
                 File.AppendAllText(_logPath, $"[{DateTime.Now:HH:mm:ss.fff}] {message}\n");
             }

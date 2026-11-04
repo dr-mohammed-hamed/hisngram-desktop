@@ -10,6 +10,7 @@ namespace Telegram.PureGram.Config
     /// <summary>
     /// Thread-safe configuration manager for PureGram Guard.
     /// Provides access to endpoint URLs, authentication headers, and runtime preferences.
+    /// Supports unpackaged execution by safely falling back to in-memory state.
     /// </summary>
     public sealed class PuregramConfig
     {
@@ -30,12 +31,16 @@ namespace Telegram.PureGram.Config
         {
             try
             {
-                if (Windows.Storage.ApplicationData.Current.LocalSettings.Values.TryGetValue("Puregram_CloudKey", out var val) && val is string str && !string.IsNullOrWhiteSpace(str))
+                var settings = Windows.Storage.ApplicationData.Current?.LocalSettings;
+                if (settings?.Values?.TryGetValue("Puregram_CloudKey", out var val) == true && val is string str && !string.IsNullOrWhiteSpace(str))
                 {
                     return str.Trim();
                 }
             }
-            catch { }
+            catch
+            {
+                // Unpackaged fallback: ApplicationData.Current throws InvalidOperationException without package identity
+            }
 
             return Constants.CloudKey ?? string.Empty;
         }
@@ -60,7 +65,7 @@ namespace Telegram.PureGram.Config
 
         /// <summary>
         /// Bearer authorization key for Cloudflare Worker Gateway.
-        /// Persisted to ApplicationData.Current.LocalSettings, defaulting to Constants.CloudKey.
+        /// Persisted to ApplicationData.Current.LocalSettings when packaged, safely kept in memory when unpackaged.
         /// </summary>
         public string CloudKey
         {
@@ -72,9 +77,16 @@ namespace Telegram.PureGram.Config
                     _cloudKey = value?.Trim() ?? string.Empty;
                     try
                     {
-                        Windows.Storage.ApplicationData.Current.LocalSettings.Values["Puregram_CloudKey"] = _cloudKey;
+                        var settings = Windows.Storage.ApplicationData.Current?.LocalSettings;
+                        if (settings?.Values != null)
+                        {
+                            settings.Values["Puregram_CloudKey"] = _cloudKey;
+                        }
                     }
-                    catch { }
+                    catch
+                    {
+                        // Unpackaged fallback: safe in-memory storage without throwing InvalidOperationException
+                    }
                 }
             }
         }

@@ -18,6 +18,7 @@ using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using Telegram;
+using Telegram.Common;
 using Telegram.PureGram.Guard;
 
 namespace Telegram.PureGram.Cloud
@@ -461,7 +462,7 @@ namespace Telegram.PureGram.Cloud
         {
             try
             {
-                var localFolder = Windows.Storage.ApplicationData.Current?.LocalFolder?.Path;
+                var localFolder = AppPaths.LocalPath;
                 if (!string.IsNullOrEmpty(localFolder))
                 {
                     return Path.Combine(localFolder, CacheFileName);

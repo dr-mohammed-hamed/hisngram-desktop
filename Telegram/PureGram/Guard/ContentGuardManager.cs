@@ -326,7 +326,7 @@ namespace Telegram.PureGram.Guard
         {
             try
             {
-                var localFolder = ApplicationData.Current.LocalFolder.Path;
+                var localFolder = AppPaths.LocalPath;
                 return Path.Combine(localFolder, PuregramConstants.CACHE_FILE_NAME);
             }
             catch

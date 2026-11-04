@@ -11,6 +11,7 @@ using System.Threading.Tasks;
 using Telegram.Common;
 using Telegram.Native.Media;
 using Telegram.Services;
+using Telegram.PureGram.Guard;
 using Telegram.Td.Api;
 
 namespace Telegram.Streams
@@ -377,6 +378,12 @@ namespace Telegram.Streams
 
         public void Open()
         {
+            if (PuregramFileOriginTracker.IsFileBlocked(_file.Id, out _))
+            {
+                Close();
+                return;
+            }
+
             bool outranked;
 
             lock (_stateLock)

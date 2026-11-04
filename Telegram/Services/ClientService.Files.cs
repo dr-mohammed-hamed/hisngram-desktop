@@ -11,6 +11,7 @@ using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
 using Telegram.Common;
+using Telegram.PureGram.Guard;
 using Telegram.Td.Api;
 using Windows.Storage;
 
@@ -409,6 +410,13 @@ namespace Telegram.Services
         /// </param>
         public FileReadLease OpenFileRead(int fileId, FileReadRank rank, Action preempted = null)
         {
+            if (PuregramFileOriginTracker.IsFileBlocked(fileId, out _))
+            {
+                var blockedLease = new FileReadLease(fileId, rank, preempted);
+                blockedLease.Preempt();
+                return blockedLease;
+            }
+
             var lease = new FileReadLease(fileId, rank, preempted);
             List<FileReadLease> outranked = null;
 
@@ -463,6 +471,11 @@ namespace Telegram.Services
         /// </summary>
         public void RequestFileRead(FileReadLease lease, int priority, long offset, long limit)
         {
+            if (lease == null || lease.IsPreempted || PuregramFileOriginTracker.IsFileBlocked(lease.FileId, out _))
+            {
+                return;
+            }
+
             lock (_downloadsLock)
             {
                 if (lease.IsClosed || lease.IsPreempted)
