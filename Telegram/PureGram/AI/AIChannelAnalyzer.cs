@@ -1,4 +1,4 @@
-﻿﻿//
+//
 // Copyright (c) PureGram Desktop Team 2026
 // Distributed under GNU GPL v3.0
 //
@@ -79,6 +79,8 @@ namespace Telegram.PureGram.AI
                 }
 
                 ChannelScanResult? result = null;
+                string? lastCloudflareError = null;
+                string? lastGeminiError = null;
 
                 // 3. Dispatch to Cloudflare Guard Gateway /inspect
                 try
@@ -86,7 +88,7 @@ namespace Telegram.PureGram.AI
                     var baseUrl = PuregramConfig.Instance.CloudflareUrl;
                     var url = $"{baseUrl}/inspect";
 
-                    var jsonPayload = JsonSerializer.Serialize(context);
+                    var jsonPayload = JsonSerializer.Serialize(context, PureGramJsonContext.Default.AIHarvestContext);
                     using var request = new HttpRequestMessage(HttpMethod.Post, url)
                     {
                         Content = new StringContent(jsonPayload, Encoding.UTF8, "application/json")
@@ -105,6 +107,7 @@ namespace Telegram.PureGram.AI
                         result = ParseInspectionResponse(responseBody);
                         if (result.HasError)
                         {
+                            lastCloudflareError = result.ErrorMessage;
                             result = null; // Trigger fallback
                         }
                         else
@@ -114,6 +117,7 @@ namespace Telegram.PureGram.AI
                     }
                     else
                     {
+                        lastCloudflareError = $"HTTP {(int)response.StatusCode}";
                         Telegram.Logger.Warning($"[AIChannelAnalyzer] Cloudflare /inspect returned HTTP {response.StatusCode} for {canonicalId}. Invoking Gemini direct fallback...");
                     }
                 }
@@ -123,19 +127,41 @@ namespace Telegram.PureGram.AI
                 }
                 catch (Exception ex)
                 {
-                    Telegram.Logger.Warning($"[AIChannelAnalyzer] Cloudflare inspection failed for {canonicalId}: {ex.Message}. Invoking Gemini direct fallback...");
+                    lastCloudflareError = ex.Message;
+                    Telegram.Logger.Error($"[AIChannelAnalyzer] Cloudflare inspection failed for {canonicalId}: {ex.Message}. Invoking Gemini direct fallback...", ex);
                 }
 
                 // 4. Secondary Inference Fallback: Google Gemini 2.5 Flash direct API
                 if (result == null && !ct.IsCancellationRequested && !string.IsNullOrWhiteSpace(Constants.GeminiApiKey))
                 {
-                    result = await InspectViaGeminiDirectAsync(context, ct).ConfigureAwait(false);
+                    var (geminiResult, geminiError) = await InspectViaGeminiDirectAsync(context, ct).ConfigureAwait(false);
+                    result = geminiResult;
+                    lastGeminiError = geminiError;
                 }
 
                 if (result == null || result.HasError)
                 {
-                    var failReason = result?.ErrorMessage ?? "تعذر استلام نتيجة فحص صالحة من محركات الذكاء الاصطناعي.";
+                    var detailsBuilder = new StringBuilder();
+                    if (!string.IsNullOrWhiteSpace(lastCloudflareError))
+                    {
+                        detailsBuilder.Append($"خادم الحماية ({lastCloudflareError})");
+                    }
+                    if (!string.IsNullOrWhiteSpace(lastGeminiError))
+                    {
+                        if (detailsBuilder.Length > 0)
+                        {
+                            detailsBuilder.Append(" | ");
+                        }
+                        detailsBuilder.Append($"فحص الطوارئ ({lastGeminiError})");
+                    }
+
+                    var technicalDetails = detailsBuilder.ToString();
+                    var failReason = !string.IsNullOrWhiteSpace(technicalDetails)
+                        ? $"تعذر إكمال الفحص ({technicalDetails})"
+                        : (result?.ErrorMessage ?? "تعذر استلام نتيجة فحص صالحة من محركات الذكاء الاصطناعي.");
+
                     var failResult = ChannelScanResult.CreateError(failReason);
+                    failResult.Details = technicalDetails;
                     ContentGuardManager.Instance.ApplyVerdict(canonicalId, ChannelStatus.REVIEW, failResult.Reason, 0, username, persist: false);
                     return failResult;
                 }
@@ -175,14 +201,14 @@ namespace Telegram.PureGram.AI
             }
         }
 
-        private static async Task<ChannelScanResult?> InspectViaGeminiDirectAsync(AIHarvestContext context, CancellationToken ct)
+        private static async Task<(ChannelScanResult? Result, string? Error)> InspectViaGeminiDirectAsync(AIHarvestContext context, CancellationToken ct)
         {
             try
             {
                 var apiKey = Constants.GeminiApiKey;
                 if (string.IsNullOrWhiteSpace(apiKey))
                 {
-                    return null;
+                    return (null, "مفتاح Gemini غير متوفر");
                 }
 
                 var url = $"https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key={apiKey}";
@@ -213,36 +239,36 @@ namespace Telegram.PureGram.AI
                     }
                 }
 
-                var partsList = new List<object>
+                var partsList = new List<GeminiPart>
                 {
-                    new { text = promptBuilder.ToString() }
+                    new GeminiPart { Text = promptBuilder.ToString() }
                 };
 
                 if (!string.IsNullOrWhiteSpace(context.ImageBase64))
                 {
-                    partsList.Add(new
+                    partsList.Add(new GeminiPart
                     {
-                        inline_data = new
+                        InlineData = new GeminiInlineData
                         {
-                            mime_type = !string.IsNullOrWhiteSpace(context.ImageMimeType) ? context.ImageMimeType : "image/jpeg",
-                            data = context.ImageBase64
+                            MimeType = !string.IsNullOrWhiteSpace(context.ImageMimeType) ? context.ImageMimeType : "image/jpeg",
+                            Data = context.ImageBase64
                         }
                     });
                 }
 
-                var requestPayload = new
+                var requestPayload = new GeminiGenerateRequest
                 {
-                    contents = new[]
+                    Contents = new List<GeminiContent>
                     {
-                        new { parts = partsList }
+                        new GeminiContent { Parts = partsList }
                     },
-                    generationConfig = new
+                    GenerationConfig = new GeminiGenerationConfig
                     {
-                        responseMimeType = "application/json"
+                        ResponseMimeType = "application/json"
                     }
                 };
 
-                var json = JsonSerializer.Serialize(requestPayload);
+                var json = JsonSerializer.Serialize(requestPayload, PureGramJsonContext.Default.GeminiGenerateRequest);
                 using var request = new HttpRequestMessage(HttpMethod.Post, url)
                 {
                     Content = new StringContent(json, Encoding.UTF8, "application/json")
@@ -251,8 +277,9 @@ namespace Telegram.PureGram.AI
                 using var response = await SharedCloudHttp.Client.SendAsync(request, HttpCompletionOption.ResponseContentRead, ct).ConfigureAwait(false);
                 if (!response.IsSuccessStatusCode)
                 {
-                    Telegram.Logger.Warning($"[AIChannelAnalyzer] Gemini direct inference returned HTTP {response.StatusCode}");
-                    return null;
+                    var statusCode = (int)response.StatusCode;
+                    Telegram.Logger.Error($"[AIChannelAnalyzer] Gemini direct inference returned HTTP {statusCode}");
+                    return (null, $"HTTP {statusCode}");
                 }
 
                 var responseString = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
@@ -274,13 +301,14 @@ namespace Telegram.PureGram.AI
                             if (!parsed.HasError)
                             {
                                 parsed.ReviewedBy = "Gemini-2.5-Flash";
-                                return parsed;
+                                return (parsed, null);
                             }
+                            return (null, parsed.ErrorMessage);
                         }
                     }
                 }
 
-                return null;
+                return (null, "استجابة فحص غير صالحة");
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested)
             {
@@ -288,8 +316,8 @@ namespace Telegram.PureGram.AI
             }
             catch (Exception ex)
             {
-                Telegram.Logger.Warning($"[AIChannelAnalyzer] Gemini direct fallback failed: {ex.Message}");
-                return null;
+                Telegram.Logger.Error($"[AIChannelAnalyzer] Gemini direct fallback failed: {ex.Message}", ex);
+                return (null, ex.Message);
             }
         }
 

@@ -478,6 +478,31 @@ namespace Telegram.PureGram.ViewModels
             return Application.Current.RequestedTheme == ApplicationTheme.Light ? s_fallbackBlack : s_fallbackWhite;
         }
 
+        /// <summary>
+        /// Copies current verdict error details to the Windows clipboard for troubleshooting.
+        /// </summary>
+        public bool CopyErrorDetails()
+        {
+            var textToCopy = !string.IsNullOrWhiteSpace(_reason) ? _reason : _description;
+            if (string.IsNullOrWhiteSpace(textToCopy))
+            {
+                return false;
+            }
+
+            try
+            {
+                var dataPackage = new Windows.ApplicationModel.DataTransfer.DataPackage();
+                dataPackage.SetText(textToCopy);
+                Windows.ApplicationModel.DataTransfer.Clipboard.SetContent(dataPackage);
+                return true;
+            }
+            catch (Exception ex)
+            {
+                Telegram.Logger.Warning($"[PuregramGateViewModel] Failed to copy error details: {ex.Message}");
+                return false;
+            }
+        }
+
         public void Dispose()
         {
             Clear();

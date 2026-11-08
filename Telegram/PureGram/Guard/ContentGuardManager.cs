@@ -312,17 +312,7 @@ namespace Telegram.PureGram.Guard
 
         #region Permanent DPAPI Local Persistence (Zero-TTL)
 
-        private sealed class CachedPeerEntry
-        {
-            public long Id { get; set; }
-            public int Status { get; set; }
-            public string Reason { get; set; } = string.Empty;
-            public int Confidence { get; set; }
-            public long Timestamp { get; set; }
-            public string Username { get; set; } = string.Empty;
-        }
-
-        private string GetCacheFilePath()
+                private string GetCacheFilePath()
         {
             try
             {
@@ -366,7 +356,7 @@ namespace Telegram.PureGram.Guard
                     return;
                 }
 
-                var list = JsonSerializer.Deserialize<List<CachedPeerEntry>>(payloadBytes);
+                var list = JsonSerializer.Deserialize(payloadBytes, PureGramJsonContext.Default.ListCachedPeerEntry);
                 if (list == null)
                 {
                     return;
@@ -384,7 +374,7 @@ namespace Telegram.PureGram.Guard
 
                         if (!string.IsNullOrWhiteSpace(item.Username))
                         {
-                            var clean = item.Username.TrimStart('@');
+                            var clean = item.Username.TrimStart('@').ToString();
                             _idToUsername[item.Id] = clean;
                             _usernameAccessCache[clean] = status;
                         }
@@ -442,7 +432,7 @@ namespace Telegram.PureGram.Guard
                     });
                 }
 
-                var jsonBytes = JsonSerializer.SerializeToUtf8Bytes(list);
+                var jsonBytes = JsonSerializer.SerializeToUtf8Bytes(list, PureGramJsonContext.Default.ListCachedPeerEntry);
                 var protectedBytes = ProtectPayload(jsonBytes);
 
                 var filePath = GetCacheFilePath();

@@ -73,6 +73,10 @@ namespace Telegram.PureGram.UI
             ReasonBorder.Visibility = ViewModel.ReasonBorderVisibility;
             ReasonBlock.Text = ViewModel.Reason;
 
+            var hasErrorDetails = !string.IsNullOrWhiteSpace(ViewModel.Reason) &&
+                (ViewModel.CurrentVerdict?.Status == ChannelStatus.REVIEW || ViewModel.Reason.Contains("خطأ") || ViewModel.Reason.Contains("تعذر"));
+            CopyErrorButton.Visibility = hasErrorDetails ? Visibility.Visible : Visibility.Collapsed;
+
             ScanButton.Visibility = ViewModel.ScanButtonVisibility;
             ScanButton.IsEnabled = ViewModel.IsScanButtonEnabled;
         }
@@ -102,6 +106,15 @@ namespace Telegram.PureGram.UI
         private void OnBackClicked(object sender, RoutedEventArgs e)
         {
             ViewModel.GoBack(this);
+        }
+        private async void OnCopyErrorClicked(object sender, RoutedEventArgs e)
+        {
+            if (ViewModel.CopyErrorDetails())
+            {
+                CopyButtonText.Text = "تم نسخ التفاصيل للحافظة ✓";
+                await System.Threading.Tasks.Task.Delay(2000);
+                CopyButtonText.Text = "نسخ تفاصيل الخطأ";
+            }
         }
     }
 }

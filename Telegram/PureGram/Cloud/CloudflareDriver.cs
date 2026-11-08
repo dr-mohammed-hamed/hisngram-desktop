@@ -1,4 +1,4 @@
-﻿//
+//
 // Copyright (c) PureGram Desktop Team 2026
 // Distributed under GNU GPL v3.0
 //
@@ -116,19 +116,19 @@ namespace Telegram.PureGram.Cloud
                 var baseUrl = PuregramConfig.Instance.CloudflareUrl;
                 var url = $"{baseUrl}/channels";
 
-                var payload = new Dictionary<string, object>
+                var payload = new CloudflarePublishPayload
                 {
-                    ["channel_id"] = canonicalId,
-                    ["username"] = username ?? string.Empty,
-                    ["status"] = result.ResolveStatus().ToApiString(),
-                    ["ban_reason"] = result.Reason ?? string.Empty,
-                    ["confidence_score"] = result.Confidence,
-                    ["evidence_summary"] = result.Details ?? string.Empty,
-                    ["reviewed_by"] = result.ReviewedBy ?? "PureGram-Desktop",
-                    ["updated_at"] = result.ScannedAt != 0 ? result.ScannedAt : DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()
+                    ChannelId = canonicalId,
+                    Username = username ?? string.Empty,
+                    Status = result.ResolveStatus().ToApiString(),
+                    BanReason = result.Reason ?? string.Empty,
+                    ConfidenceScore = result.Confidence,
+                    EvidenceSummary = result.Details ?? string.Empty,
+                    ReviewedBy = result.ReviewedBy ?? "PureGram-Desktop",
+                    UpdatedAt = result.ScannedAt != 0 ? result.ScannedAt : DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()
                 };
 
-                var json = JsonSerializer.Serialize(payload);
+                var json = JsonSerializer.Serialize(payload, PureGramJsonContext.Default.CloudflarePublishPayload);
                 using var request = new HttpRequestMessage(HttpMethod.Post, url)
                 {
                     Content = new StringContent(json, Encoding.UTF8, "application/json")

@@ -1,3 +1,4 @@
+using Telegram.PureGram.Config;
 //
 // Copyright (c) PureGram Desktop Team 2026
 // Distributed under GNU GPL v3.0
@@ -147,7 +148,7 @@ namespace Telegram.PureGram.Cloud
                     return;
                 }
 
-                var rules = JsonSerializer.Deserialize<List<ChannelRule>>(payloadBytes);
+                var rules = JsonSerializer.Deserialize(payloadBytes, PureGramJsonContext.Default.ListChannelRule);
                 if (rules == null || rules.Count == 0)
                 {
                     _rulesById.Clear();
@@ -187,7 +188,7 @@ namespace Telegram.PureGram.Cloud
                 }
 
                 var json = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
-                var rules = JsonSerializer.Deserialize<List<ChannelRule>>(json);
+                var rules = JsonSerializer.Deserialize(json, PureGramJsonContext.Default.ListChannelRule);
                 if (rules == null || rules.Count == 0)
                 {
                     return _rulesById.Count;
@@ -418,7 +419,7 @@ namespace Telegram.PureGram.Cloud
         {
             try
             {
-                var plainBytes = JsonSerializer.SerializeToUtf8Bytes(rules);
+                var plainBytes = JsonSerializer.SerializeToUtf8Bytes(rules, PureGramJsonContext.Default.ListChannelRule);
                 var protectedBytes = ProtectPayload(plainBytes);
 
                 var filePath = GetCacheFilePath();
