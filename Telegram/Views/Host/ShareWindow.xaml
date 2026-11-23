@@ -45,17 +45,15 @@
                              Grid.Column="1">
                 <Grid Background="Transparent">
                     <Border x:Name="LogoBasic"
-                            Background="{StaticResource PureGramLogoGradientBrush}"
                             Width="20"
-                            Height="20"
-                            CornerRadius="10">
-                        <Image Width="12"
-                               Height="14"
+                            Height="24">
+                        <Image Width="20"
+                               Height="24"
                                Stretch="Uniform"
                                HorizontalAlignment="Center"
                                VerticalAlignment="Center">
                             <Image.Source>
-                                <BitmapImage UriSource="ms-appx:///Assets/PureGram/puregram_emblem_shaded.png" DecodePixelWidth="24" DecodePixelType="Logical" />
+                                <BitmapImage UriSource="ms-appx:///Assets/PureGram/puregram_emblem_shaded.png" DecodePixelWidth="40" DecodePixelType="Logical" />
                             </Image.Source>
                         </Image>
                     </Border>

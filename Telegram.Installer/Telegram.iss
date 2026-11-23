@@ -141,7 +141,7 @@ Type: filesandordirs; Name: "{app}"
 
 [CustomMessages]
 Installing=Installing…
-Brand=Telegram
+Brand=PureGram
 
 [Code]
 const

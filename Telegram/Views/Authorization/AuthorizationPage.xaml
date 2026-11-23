@@ -37,17 +37,17 @@
                     Width="160"
                     Height="160">
                 <Border x:Name="Logo2"
-                        Background="{StaticResource PureGramLogoGradientBrush}"
-                        Width="160"
+                        Width="136"
                         Height="160"
-                        CornerRadius="80">
-                    <Image Width="92"
-                           Height="108"
+                        HorizontalAlignment="Center"
+                        VerticalAlignment="Center">
+                    <Image Width="136"
+                           Height="160"
                            Stretch="Uniform"
                            HorizontalAlignment="Center"
                            VerticalAlignment="Center">
                         <Image.Source>
-                            <BitmapImage UriSource="ms-appx:///Assets/PureGram/puregram_emblem_shaded.png" DecodePixelWidth="184" DecodePixelType="Logical" />
+                            <BitmapImage UriSource="ms-appx:///Assets/PureGram/puregram_emblem_shaded.png" DecodePixelWidth="272" DecodePixelType="Logical" />
                         </Image.Source>
                     </Image>
                 </Border>
@@ -141,19 +141,21 @@
                 </Grid>
                 <Border x:Name="Logo1Panel"
                         Width="48"
-                        Height="48">
+                        Height="48"
+                        Background="White"
+                        CornerRadius="8">
                     <Border x:Name="Logo1"
-                            Background="{StaticResource PureGramLogoGradientBrush}"
-                            Width="48"
+                            Width="40"
                             Height="48"
-                            CornerRadius="24">
-                        <Image Width="28"
-                               Height="33"
+                            HorizontalAlignment="Center"
+                            VerticalAlignment="Center">
+                        <Image Width="40"
+                               Height="48"
                                Stretch="Uniform"
                                HorizontalAlignment="Center"
                                VerticalAlignment="Center">
                             <Image.Source>
-                                <BitmapImage UriSource="ms-appx:///Assets/PureGram/puregram_emblem_shaded.png" DecodePixelWidth="56" DecodePixelType="Logical" />
+                                <BitmapImage UriSource="ms-appx:///Assets/PureGram/puregram_emblem_shaded.png" DecodePixelWidth="80" DecodePixelType="Logical" />
                             </Image.Source>
                         </Image>
                     </Border>
