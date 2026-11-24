@@ -179,7 +179,7 @@ namespace Telegram.PureGram.Guard
                 return GateVerdict.Block(canonicalId, nativeViolation.Reason, nativeViolation.Confidence, nativeViolation.ReviewedBy);
             }
 
-            // Check Tier 1 Keyword Heuristics on UNKNOWN channels
+            // Check Cloud Cache & Live Query on UNKNOWN channels (Fail-Closed until verified by Cloud or AI)
             var status = ContentGuardManager.Instance.Decide(canonicalId);
             if (status == ChannelStatus.UNKNOWN)
             {
@@ -187,12 +187,6 @@ namespace Telegram.PureGram.Guard
                 if (clientService != null && clientService.HasActiveUsername(chat, out var resolvedUsername))
                 {
                     publicUsername = resolvedUsername;
-                }
-
-                if (TelegramNativeGuardHelper.IsKeywordSuspicious(chat.Title, publicUsername, out var keywordHit))
-                {
-                    ContentGuardManager.Instance.ApplyVerdict(canonicalId, ChannelStatus.REVIEW, keywordHit.Reason, keywordHit.Confidence, publicUsername, persist: true);
-                    return GateVerdict.Review(canonicalId, keywordHit.Reason, keywordHit.Confidence, keywordHit.ReviewedBy);
                 }
 
                 // Dual-Check Defense: check PureCloudClient cache before falling back to UNKNOWN

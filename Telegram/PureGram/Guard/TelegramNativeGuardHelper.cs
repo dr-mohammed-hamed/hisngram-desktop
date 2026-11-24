@@ -6,8 +6,6 @@
 #nullable enable
 
 using System;
-using System.Text.RegularExpressions;
-using Telegram.PureGram.Config;
 using Telegram.PureGram.Models;
 using Telegram.Td.Api;
 
@@ -15,25 +13,11 @@ namespace Telegram.PureGram.Guard
 {
     /// <summary>
     /// Tier 1: Instant Local Fast-Path inspection engine (0 ms).
-    /// Detects native Telegram scam/fake flags, native adult restriction reasons,
-    /// and curated Arabic/Latin suspicious keywords without network latency.
-    /// Strictly aligned with TelegramNativeGuardHelper in Puregram Android Blueprint.
+    /// Detects native Telegram scam/fake flags and native adult restriction reasons
+    /// without network latency.
     /// </summary>
     public static class TelegramNativeGuardHelper
     {
-        // Word-boundary regex preventing false positives on tokens like "xxxxl"
-        private static readonly Regex _latinRegex = new(
-            @"\b(porn|porno|pornhub|xxx|nsfw|hentai)\b",
-            RegexOptions.IgnoreCase | RegexOptions.Compiled);
-
-        private static readonly string[] _arabicTokens = new[]
-        {
-            "اباحي",
-            "إباحي",
-            "أباحي",
-            "سكس"
-        };
-
         /// <summary>
         /// Evaluates native Telegram verification flags and platform restriction reasons.
         /// Returns a high-confidence (100%) ban result if confirmed adult/scam/fake.
@@ -74,41 +58,6 @@ namespace Telegram.PureGram.Guard
             return false;
         }
 
-        /// <summary>
-        /// Evaluates channel title and public username against curated heuristic keyword patterns.
-        /// Returns a fail-closed REVIEW result (60% confidence) enabling user to trigger AI rescan.
-        /// </summary>
-        public static bool IsKeywordSuspicious(string? title, string? username, out ChannelScanResult result)
-        {
-            result = null!;
-            var text = $"{title} {username}";
-
-            if (string.IsNullOrWhiteSpace(text))
-            {
-                return false;
-            }
-
-            // Check Latin regex with word boundaries
-            var latinMatch = _latinRegex.Match(text);
-            if (latinMatch.Success)
-            {
-                result = BuildKeywordReviewResult($"تم رصد كلمة مشبوهة في العنوان أو المعرف: {latinMatch.Value}");
-                return true;
-            }
-
-            // Check Arabic tokens
-            foreach (var token in _arabicTokens)
-            {
-                if (text.IndexOf(token, StringComparison.OrdinalIgnoreCase) >= 0)
-                {
-                    result = BuildKeywordReviewResult($"تم رصد كلمة مشبوهة باللغة العربية: {token}");
-                    return true;
-                }
-            }
-
-            return false;
-        }
-
         private static ChannelScanResult BuildNativeViolationResult(string reason) => new()
         {
             ShouldBan = true,
@@ -117,16 +66,6 @@ namespace Telegram.PureGram.Guard
             ReviewedBy = "Telegram-Native",
             ScannedAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
             Details = "تم الحظر فورياً بناءً على القيود والتقييمات الرسمية لمنصة تيليجرام."
-        };
-
-        private static ChannelScanResult BuildKeywordReviewResult(string reason) => new()
-        {
-            ShouldBan = true,
-            Confidence = PuregramConstants.KEYWORD_REVIEW_CONFIDENCE, // 60% -> Routes to REVIEW
-            Reason = reason,
-            ReviewedBy = "Puregram-Heuristic",
-            ScannedAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
-            Details = "تم قفل القناة كمنطقة رمادية للاستيثاق نظراً لاشتباه الكلمات في الاسم أو المعرف."
         };
     }
 }
