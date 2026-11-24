@@ -1634,12 +1634,12 @@ namespace Telegram.Td.Api
         /// </summary>
         public static FormattedText GetText(this TextQuote quote)
         {
-            return quote.RichTexts.Count > 0 ? PageBlockHelper.GetQuoteText(quote.RichTexts) : quote.Text;
+            return quote?.RichTexts?.Count > 0 ? PageBlockHelper.GetQuoteText(quote.RichTexts) : quote?.Text;
         }
 
         public static FormattedText GetText(this InputTextQuote quote)
         {
-            return quote.RichTexts.Count > 0 ? PageBlockHelper.GetQuoteText(quote.RichTexts) : quote.Text;
+            return quote?.RichTexts?.Count > 0 ? PageBlockHelper.GetQuoteText(quote.RichTexts) : quote?.Text;
         }
 
         public static FormattedText ToFormattedText(this PageBlockCaption caption)
