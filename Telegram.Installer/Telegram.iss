@@ -18,15 +18,15 @@
   #define OutputDir "."
 #endif
 
-#define AppName "PureGram Desktop"
+#define AppName "HisnGram"
 ; Toast.RegisterApplication's, which the app sets on its process: the shortcuts must carry the same
 ; one, or a pinned shortcut and the running window are two taskbar buttons.
-#define AppUserModelId "PureGram.Desktop"
+#define AppUserModelId "HisnGram.Desktop"
 #define LinkProgId AppUserModelId + ".Link"
 
 [Setup]
 ; Never change it: Telegram.Updater writes the version into this entry's {AppId}_is1 key.
-AppId={{A3996223-6B78-4784-9615-A466F009E4C6}
+AppId={{29A1D745-76F9-424F-AF2B-27D253E3EF5E}
 AppName={#AppName}
 AppVersion={#AppVersion}
 AppVerName={#AppName}
@@ -37,7 +37,7 @@ VersionInfoCopyright=Copyright (C) 2026 Dr mohammed hamed
 VersionInfoVersion={#AppVersion}
 
 ; Fixed, because AppPaths keeps LocalState, LocalCache and TempState under the same root.
-DefaultDirName={localappdata}\PureGram
+DefaultDirName={localappdata}\HisnGram
 PrivilegesRequired=lowest
 
 ; There is nothing to ask: the folder is fixed, the shortcuts are always made and the app picks its
@@ -69,7 +69,7 @@ CloseApplications=force
 RestartApplications=no
 
 OutputDir={#OutputDir}
-OutputBaseFilename=PureGram-{#AppVersion}-{#Arch}-setup
+OutputBaseFilename=HisnGram-{#AppVersion}-{#Arch}-setup
 SetupIconFile=Telegram.ico
 Compression=lzma2/ultra64
 SolidCompression=yes
@@ -120,6 +120,7 @@ Root: HKCU; Subkey: "Software\{#AppUserModelId}\Capabilities"; ValueType: string
 Root: HKCU; Subkey: "Software\{#AppUserModelId}\Capabilities\URLAssociations"; ValueType: string; ValueName: "tg"; ValueData: "{#LinkProgId}"
 Root: HKCU; Subkey: "Software\{#AppUserModelId}\Capabilities\URLAssociations"; ValueType: string; ValueName: "tonsite"; ValueData: "{#LinkProgId}"
 Root: HKCU; Subkey: "Software\{#AppUserModelId}\Capabilities\URLAssociations"; ValueType: string; ValueName: "tc"; ValueData: "{#LinkProgId}"
+Root: HKCU; Subkey: "Software\{#AppUserModelId}\Capabilities\URLAssociations"; ValueType: string; ValueName: "hisngram"; ValueData: "{#LinkProgId}"
 Root: HKCU; Subkey: "Software\RegisteredApplications"; ValueType: string; ValueName: "{#AppName}"; ValueData: "Software\{#AppUserModelId}\Capabilities"; Flags: uninsdeletevalue
 Root: HKCU; Subkey: "Software\Classes\tg"; ValueType: string; ValueName: ""; ValueData: "URL:tg"; Flags: createvalueifdoesntexist
 Root: HKCU; Subkey: "Software\Classes\tg"; ValueType: string; ValueName: "URL Protocol"; ValueData: ""; Flags: createvalueifdoesntexist
@@ -130,6 +131,9 @@ Root: HKCU; Subkey: "Software\Classes\tonsite\shell\open\command"; ValueType: st
 Root: HKCU; Subkey: "Software\Classes\tc"; ValueType: string; ValueName: ""; ValueData: "URL:tc"; Flags: createvalueifdoesntexist
 Root: HKCU; Subkey: "Software\Classes\tc"; ValueType: string; ValueName: "URL Protocol"; ValueData: ""; Flags: createvalueifdoesntexist
 Root: HKCU; Subkey: "Software\Classes\tc\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\app\Telegram.exe"" ""----ms-protocol:%1"""; Check: IsSchemeUnclaimed('tc')
+Root: HKCU; Subkey: "Software\Classes\hisngram"; ValueType: string; ValueName: ""; ValueData: "URL:hisngram"; Flags: createvalueifdoesntexist
+Root: HKCU; Subkey: "Software\Classes\hisngram"; ValueType: string; ValueName: "URL Protocol"; ValueData: ""; Flags: createvalueifdoesntexist
+Root: HKCU; Subkey: "Software\Classes\hisngram\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\app\Telegram.exe"" ""----ms-protocol:%1"""; Check: IsSchemeUnclaimed('hisngram')
 
 [Run]
 Filename: "{app}\app\Telegram.exe"; Flags: nowait skipifsilent
@@ -141,7 +145,7 @@ Type: filesandordirs; Name: "{app}"
 
 [CustomMessages]
 Installing=Installing…
-Brand=PureGram
+Brand=HisnGram
 
 [Code]
 const
@@ -284,5 +288,6 @@ begin
     RemoveSchemeCommand('tg');
     RemoveSchemeCommand('tonsite');
     RemoveSchemeCommand('tc');
+    RemoveSchemeCommand('hisngram');
   end;
 end;

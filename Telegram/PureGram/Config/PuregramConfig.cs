@@ -19,8 +19,8 @@ namespace Telegram.PureGram.Config
         public static PuregramConfig Instance => _instance.Value;
 
         private readonly object _lock = new();
-        private string _cloudflareUrl = PuregramConstants.DEFAULT_CLOUDFLARE_URL;
-        private string _supabaseUrl = PuregramConstants.DEFAULT_SUPABASE_URL;
+        private string _cloudflareUrl = (Constants.CloudflareUrl ?? PuregramConstants.DEFAULT_CLOUDFLARE_URL).TrimEnd('/');
+        private string _supabaseUrl = (Constants.SupabaseUrl ?? PuregramConstants.DEFAULT_SUPABASE_URL).TrimEnd('/');
         private string _cloudKey = LoadInitialCloudKey();
         private string _preferredProvider = "Auto-Gateway";
         private string _preferredModel = "qwen/qwen3.8-27b";
@@ -68,7 +68,7 @@ namespace Telegram.PureGram.Config
         public string CloudflareUrl
         {
             get { lock (_lock) { return _cloudflareUrl; } }
-            set { lock (_lock) { _cloudflareUrl = string.IsNullOrWhiteSpace(value) ? PuregramConstants.DEFAULT_CLOUDFLARE_URL : value.TrimEnd('/'); } }
+            set { lock (_lock) { _cloudflareUrl = string.IsNullOrWhiteSpace(value) ? (Constants.CloudflareUrl ?? PuregramConstants.DEFAULT_CLOUDFLARE_URL).TrimEnd('/') : value.TrimEnd('/'); } }
         }
 
         /// <summary>
@@ -77,7 +77,7 @@ namespace Telegram.PureGram.Config
         public string SupabaseUrl
         {
             get { lock (_lock) { return _supabaseUrl; } }
-            set { lock (_lock) { _supabaseUrl = string.IsNullOrWhiteSpace(value) ? PuregramConstants.DEFAULT_SUPABASE_URL : value.TrimEnd('/'); } }
+            set { lock (_lock) { _supabaseUrl = string.IsNullOrWhiteSpace(value) ? (Constants.SupabaseUrl ?? PuregramConstants.DEFAULT_SUPABASE_URL).TrimEnd('/') : value.TrimEnd('/'); } }
         }
 
         /// <summary>

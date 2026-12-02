@@ -15,13 +15,13 @@ namespace Telegram.PureGram.Resources
         /// Detailed notice explaining that global server search is disabled to protect user gaze and privacy.
         /// </summary>
         public static string GlobalSearchDisabledDetailed =>
-            "البحث العام معطل في PureGram — يقتصر البحث على محادثاتك وجهات اتصالك ورسائلك المحلية فقط لحفظ البصر والخصوصية.";
+            "البحث العام معطل في حصن جرام — يقتصر البحث على محادثاتك وجهات اتصالك ورسائلك المحلية فقط لحفظ البصر والخصوصية.";
 
         /// <summary>
         /// Short concise banner text for search tabs and headers.
         /// </summary>
         public static string GlobalSearchDisabledShort =>
-            "البحث العام معطل في PureGram";
+            "البحث العام معطل في حصن جرام";
 
         /// <summary>
         /// Notice for channels tab indicating that only user-subscribed channels are shown.

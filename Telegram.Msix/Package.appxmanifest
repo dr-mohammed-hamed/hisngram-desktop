@@ -1,10 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <Package xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10" xmlns:mp="http://schemas.microsoft.com/appx/2014/phone/manifest" xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10" xmlns:uap3="http://schemas.microsoft.com/appx/manifest/uap/windows10/3" xmlns:uap4="http://schemas.microsoft.com/appx/manifest/uap/windows10/4" xmlns:uap5="http://schemas.microsoft.com/appx/manifest/uap/windows10/5" xmlns:uap6="http://schemas.microsoft.com/appx/manifest/uap/windows10/6" xmlns:uap11="http://schemas.microsoft.com/appx/manifest/uap/windows10/11" xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities" xmlns:desktop="http://schemas.microsoft.com/appx/manifest/desktop/windows10" xmlns:desktop4="http://schemas.microsoft.com/appx/manifest/desktop/windows10/4" IgnorableNamespaces="mp uap uap3 uap4 uap5 uap6 uap11 rescap desktop desktop4">
-  <Identity Name="38833FF26BA1D.PureGramExperimental" Publisher="CN=D89C87B4-2758-402A-8F40-3571D00882AB" Version="13.1.3.0" />
+  <Identity Name="38833FF26BA1D.HisnGramExperimental" Publisher="CN=D89C87B4-2758-402A-8F40-3571D00882AB" Version="13.1.3.0" />
   <mp:PhoneIdentity PhoneProductId="bf16cc61-265a-4c8a-9ead-f4f77e6a0a97" PhonePublisherId="00000000-0000-0000-0000-000000000000" />
   <Properties>
-    <DisplayName>PureGram</DisplayName>
-    <PublisherDisplayName>PureGram</PublisherDisplayName>
+    <DisplayName>ms-resource:AppDisplayName</DisplayName>
+    <PublisherDisplayName>HisnGram</PublisherDisplayName>
     <Logo>Assets\Logos\StoreLogo.png</Logo>
   </Properties>
   <Dependencies>
@@ -16,7 +16,7 @@
   <Applications>
     <!-- desktop4:SupportsMultipleInstances="true" -->
     <Application Id="App" Executable="$targetnametoken$.exe" EntryPoint="Telegram.App">
-      <uap:VisualElements DisplayName="PureGram" Square150x150Logo="Assets\Logos\Square150x150Logo.png" Square44x44Logo="Assets\Logos\Square44x44Logo.png" Description="PureGram" BackgroundColor="#404040">
+      <uap:VisualElements DisplayName="ms-resource:AppDisplayName" Square150x150Logo="Assets\Logos\Square150x150Logo.png" Square44x44Logo="Assets\Logos\Square44x44Logo.png" Description="ms-resource:AppDisplayName" BackgroundColor="#404040">
         <uap:LockScreen Notification="badgeAndTileText" BadgeLogo="Assets\Logos\LockScreenLogo.png" />
         <uap:DefaultTile Wide310x150Logo="Assets\Logos\Wide310x150Logo.png" Square71x71Logo="Assets\Logos\Square71x71Logo.png" Square310x310Logo="Assets\Logos\Square310x310Logo.png">
           <uap:ShowNameOnTiles>
@@ -37,7 +37,7 @@
           </uap3:AppUriHandler>
         </uap3:Extension>
         <uap5:Extension Category="windows.startupTask" Executable="Telegram.exe" EntryPoint="Telegram.App">
-          <uap5:StartupTask TaskId="Telegram" Enabled="false" DisplayName="PureGram" />
+          <uap5:StartupTask TaskId="Telegram" Enabled="false" DisplayName="ms-resource:AppDisplayName" />
         </uap5:Extension>
         <uap5:Extension Category="windows.appExecutionAlias" Executable="Telegram.exe" EntryPoint="Telegram.App">
           <uap5:AppExecutionAlias>
@@ -46,22 +46,22 @@
         </uap5:Extension>
         <uap:Extension Category="windows.protocol">
           <uap:Protocol Name="tg">
-            <uap:DisplayName>PureGram</uap:DisplayName>
+            <uap:DisplayName>ms-resource:AppDisplayName</uap:DisplayName>
           </uap:Protocol>
         </uap:Extension>
         <uap:Extension Category="windows.protocol">
-          <uap:Protocol Name="puregram">
-            <uap:DisplayName>PureGram</uap:DisplayName>
+          <uap:Protocol Name="hisngram">
+            <uap:DisplayName>ms-resource:AppDisplayName</uap:DisplayName>
           </uap:Protocol>
         </uap:Extension>
         <uap:Extension Category="windows.protocol">
           <uap:Protocol Name="tonsite">
-            <uap:DisplayName>PureGram</uap:DisplayName>
+            <uap:DisplayName>ms-resource:AppDisplayName</uap:DisplayName>
           </uap:Protocol>
         </uap:Extension>
         <uap:Extension Category="windows.protocol">
           <uap:Protocol Name="tc">
-            <uap:DisplayName>PureGram</uap:DisplayName>
+            <uap:DisplayName>ms-resource:AppDisplayName</uap:DisplayName>
           </uap:Protocol>
         </uap:Extension>
         <uap:Extension Category="windows.shareTarget">
@@ -79,9 +79,9 @@
           <uap:FileTypeAssociation Name="theme">
             <uap:SupportedFileTypes>
               <uap:FileType>.unigram-theme</uap:FileType>
-              <uap:FileType>.puregram-theme</uap:FileType>
+              <uap:FileType>.hisngram-theme</uap:FileType>
             </uap:SupportedFileTypes>
-            <uap:DisplayName>PureGram Theme</uap:DisplayName>
+            <uap:DisplayName>ms-resource:AppThemeDisplayName</uap:DisplayName>
           </uap:FileTypeAssociation>
         </uap:Extension>
         <uap:Extension Category="windows.appService">

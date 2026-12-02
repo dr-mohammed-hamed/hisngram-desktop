@@ -31,9 +31,9 @@ namespace Telegram.PureGram.Cloud
     public sealed class PureCloudClient
     {
         /// <summary>
-        /// Default Cloudflare Worker gateway endpoint for PureGram Guard rules.
+        /// Active Cloudflare Worker gateway endpoint from PuregramConfig / Constants.Secret.cs.
         /// </summary>
-        public const string DefaultWorkerUrl = "https://puregram-guard-api.mh22887565.workers.dev";
+        public static string DefaultWorkerUrl => Config.PuregramConfig.Instance.CloudflareUrl;
 
         private const string CacheFileName = "puregram_guard_cache.bin";
 
@@ -178,7 +178,14 @@ namespace Telegram.PureGram.Cloud
         {
             try
             {
-                var url = $"{DefaultWorkerUrl}/channels";
+                var baseUrl = DefaultWorkerUrl;
+                if (string.IsNullOrWhiteSpace(baseUrl))
+                {
+                    Logger.Warning("[PureCloudClient] CloudflareUrl is not configured. Skipping remote sync (fail-closed cache active).");
+                    return _rulesById.Count;
+                }
+
+                var url = $"{baseUrl.TrimEnd('/')}/channels";
                 using var request = new HttpRequestMessage(HttpMethod.Get, url);
                 using var response = await _httpClient.SendAsync(request, HttpCompletionOption.ResponseContentRead, cancellationToken).ConfigureAwait(false);
 
@@ -302,7 +309,14 @@ namespace Telegram.PureGram.Cloud
         {
             try
             {
-                var url = $"{DefaultWorkerUrl}/channels/{canonicalId}";
+                var baseUrl = DefaultWorkerUrl;
+                if (string.IsNullOrWhiteSpace(baseUrl))
+                {
+                    Logger.Warning($"[PureCloudClient] CloudflareUrl is not configured. Cannot query live channel {canonicalId} (fail-closed).");
+                    return null;
+                }
+
+                var url = $"{baseUrl.TrimEnd('/')}/channels/{canonicalId}";
                 using var request = new HttpRequestMessage(HttpMethod.Get, url);
                 using var response = await _httpClient.SendAsync(request, HttpCompletionOption.ResponseContentRead, cancellationToken).ConfigureAwait(false);
 

@@ -2294,7 +2294,7 @@ namespace Telegram.Services.Wallet
         {
             var version = AppIdentity.Version;
 
-            return new TonConnectDevice(TonConnectDevicePlatform.Windows, "PureGram",
+            return new TonConnectDevice(TonConnectDevicePlatform.Windows, "HisnGram",
                 string.Format("{0}.{1}.{2}", version.Major, version.Minor, version.Build));
         }
 

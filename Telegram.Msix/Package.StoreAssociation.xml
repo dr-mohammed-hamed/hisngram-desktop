@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <StoreAssociation xmlns="http://schemas.microsoft.com/appx/2010/storeassociation">
   <Publisher>CN=D89C87B4-2758-402A-8F40-3571D00882AB</Publisher>
-  <PublisherDisplayName>PureGram</PublisherDisplayName>
+  <PublisherDisplayName>HisnGram</PublisherDisplayName>
   <DeveloperAccountType>MSA</DeveloperAccountType>
   <GeneratePackageHash>http://www.w3.org/2001/04/xmlenc#sha256</GeneratePackageHash>
   <SupportedLocales>
@@ -359,11 +359,11 @@
     <Language Code="zu-za" InMinimumRequirementSet="true" />
   </SupportedLocales>
   <ProductReservedInfo>
-    <MainPackageIdentityName>38833FF26BA1D.UnigramPreview</MainPackageIdentityName>
+    <MainPackageIdentityName>38833FF26BA1D.HisnGramPreview</MainPackageIdentityName>
     <ReservedNames>
-      <ReservedName>PureGram</ReservedName>
-      <ReservedName>PureGram Experimental</ReservedName>
-      <ReservedName>PureGram Preview</ReservedName>
+      <ReservedName>HisnGram</ReservedName>
+      <ReservedName>HisnGram Experimental</ReservedName>
+      <ReservedName>HisnGram Preview</ReservedName>
       <ReservedName>Unigram Experimental</ReservedName>
       <ReservedName>Unigram Preview</ReservedName>
       <ReservedName>Unigram (Alpha)</ReservedName>
@@ -376,7 +376,7 @@
   </ProductReservedInfo>
   <AccountPackageIdentityNames>
     <MainPackageIdentityName>38833FF26BA1D.TelegramX</MainPackageIdentityName>
-    <MainPackageIdentityName>38833FF26BA1D.UnigramExperimental</MainPackageIdentityName>
+    <MainPackageIdentityName>38833FF26BA1D.HisnGramExperimental</MainPackageIdentityName>
   </AccountPackageIdentityNames>
   <PackageInfoList LandingUrl="https://developer.microsoft.com/dashboard/Application?appId=9N97ZCKPD60Q" />
 </StoreAssociation>

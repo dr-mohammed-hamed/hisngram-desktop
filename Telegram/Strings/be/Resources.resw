@@ -118,9 +118,12 @@
     <value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
   </resheader>
   <data name="AppDisplayName" xml:space="preserve">
-    <value>PureGram</value>
+    <value>HisnGram</value>
   </data>
   <data name="AppName" xml:space="preserve">
-    <value>PureGram</value>
+    <value>HisnGram</value>
+  </data>
+  <data name="AppThemeDisplayName" xml:space="preserve">
+    <value>HisnGram Theme</value>
   </data>
 </root>

@@ -30,9 +30,9 @@ namespace Telegram.Common
         // debug build registers its own, or running it would point the installed app's toasts and
         // taskbar button at the debug executable.
 #if DEBUG
-        private const string UnpackagedApplicationId = "TelegramFZ-LLC.Windows.Debug";
+        private const string UnpackagedApplicationId = "HisnGram.Desktop.Debug";
 #else
-        private const string UnpackagedApplicationId = "TelegramFZ-LLC.Windows";
+        private const string UnpackagedApplicationId = "HisnGram.Desktop";
 #endif
 
         /// <summary>
@@ -62,7 +62,7 @@ namespace Telegram.Common
                 using var key = Registry.CurrentUser.CreateSubKey(@"Software\Classes\AppUserModelId\" + UnpackagedApplicationId);
 
                 // The packaged app's VisualElements DisplayName, so a toast reads the same either way.
-                key.SetValue("DisplayName", "Unigram");
+                key.SetValue("DisplayName", Strings.AppDisplayName);
                 key.SetValue("IconUri", Path.Combine(AppPaths.InstalledPath, @"Assets\Logos\Square44x44Logo.altform-unplated_targetsize-256.png"));
 
                 key.SetValue("CustomActivator", ToastActivator.Clsid.ToString("B"));

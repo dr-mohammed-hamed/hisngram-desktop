@@ -68,9 +68,9 @@ namespace winrt::Telegram::Native
 
                 // A debug build's own profile: see AppPaths.RootName.
 #ifdef _DEBUG
-                path.append(L"\\TelegramFZ-LLC.Windows.Debug\\").append(name);
+                path.append(L"\\HisnGram.Debug\\").append(name);
 #else
-                path.append(L"\\TelegramFZ-LLC.Windows\\").append(name);
+                path.append(L"\\HisnGram\\").append(name);
 #endif
 
                 // The managed half creates these on the way up and gets there first, but this

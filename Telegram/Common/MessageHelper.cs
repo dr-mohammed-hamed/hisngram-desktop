@@ -491,7 +491,7 @@ namespace Telegram.Common
                 && !url.StartsWith("tg:")
                 && !url.StartsWith("tonsite:")
                 && !url.StartsWith("tc:")
-                && !url.StartsWith("puregram:", StringComparison.OrdinalIgnoreCase)
+                && !url.StartsWith("hisngram:", StringComparison.OrdinalIgnoreCase)
                 && !url.StartsWith("ftp:")
                 && !url.StartsWith("mailto:"))
             {
@@ -534,7 +534,7 @@ namespace Telegram.Common
 
             return string.Equals(uri.Scheme, "tg", StringComparison.OrdinalIgnoreCase)
                 || string.Equals(uri.Scheme, "tc", StringComparison.OrdinalIgnoreCase)
-                || string.Equals(uri.Scheme, "puregram", StringComparison.OrdinalIgnoreCase);
+                || string.Equals(uri.Scheme, "hisngram", StringComparison.OrdinalIgnoreCase);
         }
 
         private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, byte> _openingUrls = new System.Collections.Concurrent.ConcurrentDictionary<string, byte>(StringComparer.OrdinalIgnoreCase);
@@ -560,11 +560,11 @@ namespace Telegram.Common
             try
             {
                 var url = originalUrl;
-                if (string.Equals(uri.Scheme, "puregram", StringComparison.OrdinalIgnoreCase))
+                if (string.Equals(uri.Scheme, "hisngram", StringComparison.OrdinalIgnoreCase))
                 {
-                    if (url.StartsWith("puregram:", StringComparison.OrdinalIgnoreCase))
+                    if (url.StartsWith("hisngram:", StringComparison.OrdinalIgnoreCase))
                     {
-                        url = "tg:" + url.Substring("puregram:".Length);
+                        url = "tg:" + url.Substring("hisngram:".Length);
                     }
                     else
                     {

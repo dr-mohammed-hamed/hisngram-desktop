@@ -1,3 +1,18 @@
+# HisnGram Desktop
+
+**HisnGram Desktop** is an open-source, privacy-first, Islamic-values-aligned Windows Telegram client built on top of [Unigram](https://github.com/UnigramDev/Unigram), featuring a fail-closed content & channel guard architecture (`Telegram/PureGram/`).
+
+- **License:** GNU General Public License v3.0 (GPL-3.0)
+- **Upstream Base:** Unigram (Windows / WinUI / TDLib)
+
+## Building HisnGram from Source
+
+1. Copy [`Telegram/Constants.Secret.cs.example`](Telegram/Constants.Secret.cs.example) to `Telegram/Constants.Secret.cs`.
+2. Fill in your Telegram `ApiId` and `ApiHash` from [my.telegram.org](https://my.telegram.org) (and optional Guard endpoint/key values if using a remote moderation worker).
+3. Build using `.\Build.WinUI.ps1` or Visual Studio (`Telegram.slnx`).
+
+---
+
 <p align="center">
   <a href="https://apps.microsoft.com/detail/9n97zckpd60q">
     <img src="/Telegram/Assets/Logos/StoreLogo.scale-200.png" width=80 height=80>

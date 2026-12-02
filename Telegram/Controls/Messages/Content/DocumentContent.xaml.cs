@@ -136,7 +136,7 @@ namespace Telegram.Controls.Messages.Content
             else
             {
                 var fileName = document.FileName;
-                var theme = !string.IsNullOrEmpty(fileName) && (fileName.EndsWith(".puregram-theme", StringComparison.OrdinalIgnoreCase) || fileName.EndsWith(".unigram-theme", StringComparison.OrdinalIgnoreCase));
+                var theme = !string.IsNullOrEmpty(fileName) && (fileName.EndsWith(".hisngram-theme", StringComparison.OrdinalIgnoreCase) || fileName.EndsWith(".unigram-theme", StringComparison.OrdinalIgnoreCase));
                 if (theme)
                 {
                     Button.SetGlyph(file.Id, message.SendingState is MessageSendingStatePending && message.MediaAlbumId != 0 ? MessageContentState.Confirm : MessageContentState.Theme);

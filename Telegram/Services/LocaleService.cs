@@ -11,6 +11,7 @@ using System.Globalization;
 using System.IO;
 using System.Threading.Tasks;
 using Telegram.Common;
+using Telegram.PureGram.Resources;
 using Telegram.Td;
 using Telegram.Td.Api;
 using Windows.Globalization;
@@ -184,15 +185,17 @@ namespace Telegram.Services
             var result = Client.Execute(new GetLanguagePackString(_languagePath, LANGPACK, _languageCode, key));
             if (result is LanguagePackStringValueOrdinary ordinary)
             {
-                _pack.Ordinary[key] = ordinary.Value;
-                return ordinary.Value;
+                var normalized = PureBrandNormalizer.Normalize(key, ordinary.Value, _languageCode);
+                _pack.Ordinary[key] = normalized;
+                return normalized;
             }
 
 #if zDEBUG
-            return LocaleFallback.GetString(key) ?? key;
+            var fallback = LocaleFallback.GetString(key) ?? key;
 #else
-            return LocaleFallback.GetString(key) ?? string.Empty;
+            var fallback = LocaleFallback.GetString(key) ?? string.Empty;
 #endif
+            return PureBrandNormalizer.Normalize(key, fallback, _languageCode);
         }
 
         public string GetString(string key, int quantity)
@@ -270,7 +273,7 @@ namespace Telegram.Services
                     switch (value.Value)
                     {
                         case LanguagePackStringValueOrdinary ordinary:
-                            pack.Ordinary[value.Key] = ordinary.Value;
+                            pack.Ordinary[value.Key] = PureBrandNormalizer.Normalize(value.Key, ordinary.Value, update.LanguagePackId);
                             break;
                         case LanguagePackStringValuePluralized pluralized:
                             pack.Pluralized[value.Key] = Forms(pluralized);

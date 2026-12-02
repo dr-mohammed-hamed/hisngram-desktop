@@ -12,14 +12,14 @@ namespace Telegram.PureGram.Config
     public static class PuregramConstants
     {
         /// <summary>
-        /// Default Cloudflare Worker gateway endpoint for PureGram Guard.
+        /// Default Cloudflare Worker gateway endpoint fallback when not configured in Constants.Secret.cs.
         /// </summary>
-        public const string DEFAULT_CLOUDFLARE_URL = "https://puregram-guard-api.mh22887565.workers.dev";
+        public const string DEFAULT_CLOUDFLARE_URL = "";
 
         /// <summary>
-        /// Default Supabase production fallback endpoint.
+        /// Default Supabase production fallback endpoint when not configured in Constants.Secret.cs.
         /// </summary>
-        public const string DEFAULT_SUPABASE_URL = "https://lganedicubqiwyfjfltu.supabase.co";
+        public const string DEFAULT_SUPABASE_URL = "";
 
         /// <summary>
         /// Cache file name in ApplicationData.Current.LocalFolder.

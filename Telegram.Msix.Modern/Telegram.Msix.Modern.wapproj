@@ -126,8 +126,8 @@
     Add-AppxPackage -Register during development; this one owns the bundle.
   -->
   <PropertyGroup>
-    <ModernPackageIdentity>38833FF26BA1D.UnigramNet10Bundle</ModernPackageIdentity>
-    <ModernPackageDisplayName>Unigram .NET 10 (bundle)</ModernPackageDisplayName>
+    <ModernPackageIdentity>38833FF26BA1D.HisnGramNet10Bundle</ModernPackageIdentity>
+    <ModernPackageDisplayName>ms-resource:AppDisplayName</ModernPackageDisplayName>
     <ModernSourceManifest>..\Telegram.Msix\Package.appxmanifest</ModernSourceManifest>
     <!-- Alternative installs beside Telegram.Msix's bundle; Original is the identity to ship a
          beta under. In the path as well as the condition, because the target is incremental on the

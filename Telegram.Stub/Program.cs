@@ -15,9 +15,9 @@ namespace Telegram.Stub
     static class Program
     {
 #if DEBUG
-        const string MUTEX_NAME = "PureGramBridgeMutexV2Debug";
+        const string MUTEX_NAME = "HisnGramBridgeMutexV2Debug";
 #else
-        const string MUTEX_NAME = "PureGramBridgeMutexV2";
+        const string MUTEX_NAME = "HisnGramBridgeMutexV2";
 #endif
 
         private static readonly Mutex _mutex = new Mutex(true, MUTEX_NAME);
@@ -40,7 +40,10 @@ namespace Telegram.Stub
 
                 // The three icons are resources of this executable, addressed by the id
                 // NotifyIconIcon carries. The app resolves the same names to files instead.
-                _context = new NotifyIcon(ResolveIcon, "PureGram");
+                var tooltip = System.Globalization.CultureInfo.CurrentUICulture.TwoLetterISOLanguageName.Equals("ar", StringComparison.OrdinalIgnoreCase)
+                    ? "حصن جرام"
+                    : "HisnGram";
+                _context = new NotifyIcon(ResolveIcon, tooltip);
                 _mutex.ReleaseMutex();
             }
         }

@@ -6,7 +6,7 @@
     The WinUI 3 flavour, packaged by the single-project MSIX tooling that is already on in the
     project - there is no wapproj, unlike the .NET Native and Modern flavours.
 
-    The bundle carries its own identity, 38833FF26BA1D.UnigramWinUIBundle, so it installs beside
+    The bundle carries its own identity, 38833FF26BA1D.HisnGramWinUIBundle, so it installs beside
     the loose layout Add-AppxPackage -Register puts on during development: Windows will not move
     an installed app between a registered layout and a bundle, so the two cannot share a name. The
     protocol, alias and file type claims are suffixed to match, so neither steals the other's.

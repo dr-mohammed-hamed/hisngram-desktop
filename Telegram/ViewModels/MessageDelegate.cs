@@ -206,7 +206,7 @@ namespace Telegram.ViewModels
                 return;
             }
 
-            var isTheme = path.EndsWith(".puregram-theme", StringComparison.OrdinalIgnoreCase) || path.EndsWith(".unigram-theme", StringComparison.OrdinalIgnoreCase);
+            var isTheme = path.EndsWith(".hisngram-theme", StringComparison.OrdinalIgnoreCase) || path.EndsWith(".unigram-theme", StringComparison.OrdinalIgnoreCase);
             var isMarkdown = path.EndsWith(".md", StringComparison.OrdinalIgnoreCase);
 
             if (isTheme || isMarkdown)

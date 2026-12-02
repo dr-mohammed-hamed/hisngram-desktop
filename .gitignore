@@ -298,9 +298,10 @@ _Pvt_Extensions
 # repository. Ignoring a file does not untrack it, so the public docs already in the repository
 # stay as they are.
 *.md
-!/.specify/**
-!/.agents/**
 /notes/
+/.agents/
+/.specify/
+/Dist/
 
 # TDLib manual packages & temporary artifacts
 /nuget.exe

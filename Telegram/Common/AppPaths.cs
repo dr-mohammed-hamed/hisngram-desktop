@@ -102,9 +102,9 @@ namespace Telegram
         // two processes cannot share the TDLib databases. AppModelPaths.h switches on _DEBUG to the
         // same name, which holds as long as the natives are built in the app's configuration.
 #if DEBUG
-        private const string RootName = "TelegramFZ-LLC.Windows.Debug";
+        private const string RootName = "HisnGram.Debug";
 #else
-        private const string RootName = "TelegramFZ-LLC.Windows";
+        private const string RootName = "HisnGram";
 #endif
 
         private static string EnsureFolder(string name)

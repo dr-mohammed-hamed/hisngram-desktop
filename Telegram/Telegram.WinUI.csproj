@@ -79,8 +79,8 @@
     <CsWinRTAotOptimizerEnabled Condition="'$(Configuration)' == 'Debug'">false</CsWinRTAotOptimizerEnabled>
     <CsWinRTAotWarningLevel Condition="'$(Configuration)' == 'Debug'">0</CsWinRTAotWarningLevel>
 
-    <AssemblyTitle>Telegram</AssemblyTitle>
-    <Product>Telegram</Product>
+    <AssemblyTitle>HisnGram</AssemblyTitle>
+    <Product>HisnGram</Product>
     <Copyright>Copyright ©  2015</Copyright>
 
     <!-- WINUI3 is the constant the shared sources switch on for the UI framework, and UNPACKAGED
@@ -211,13 +211,13 @@
          because the patch target is incremental on that file - flipping the property alone would
          hand the packaging whatever the last build wrote. -->
     <WinUIIdentity Condition="'$(WinUIIdentity)' == ''">Layout</WinUIIdentity>
-    <WinUIPackageIdentity Condition="'$(WinUIIdentity)' == 'Bundle'">38833FF26BA1D.UnigramWinUIBundle</WinUIPackageIdentity>
-    <WinUIPackageDisplayName Condition="'$(WinUIIdentity)' == 'Bundle'">Unigram WinUI (bundle)</WinUIPackageDisplayName>
+    <WinUIPackageIdentity Condition="'$(WinUIIdentity)' == 'Bundle'">38833FF26BA1D.HisnGramWinUIBundle</WinUIPackageIdentity>
+    <WinUIPackageDisplayName Condition="'$(WinUIIdentity)' == 'Bundle'">ms-resource:AppDisplayName</WinUIPackageDisplayName>
     <!-- Distinct from the layout's, so the two installed at once do not claim the same protocol,
          alias and file type - the shell gives a duplicate to one of them and does not say which. -->
     <WinUIClaimSuffix Condition="'$(WinUIIdentity)' == 'Bundle'">winui-bundle</WinUIClaimSuffix>
-    <WinUIPackageIdentity Condition="'$(WinUIPackageIdentity)' == ''">38833FF26BA1D.UnigramWinUI</WinUIPackageIdentity>
-    <WinUIPackageDisplayName Condition="'$(WinUIPackageDisplayName)' == ''">Unigram WinUI</WinUIPackageDisplayName>
+    <WinUIPackageIdentity Condition="'$(WinUIPackageIdentity)' == ''">38833FF26BA1D.HisnGramWinUI</WinUIPackageIdentity>
+    <WinUIPackageDisplayName Condition="'$(WinUIPackageDisplayName)' == ''">ms-resource:AppDisplayName</WinUIPackageDisplayName>
     <WinUIClaimSuffix Condition="'$(WinUIClaimSuffix)' == ''">winui</WinUIClaimSuffix>
     <!-- The source manifest is Telegram\Package.appxmanifest, which says 12.7.0.12195 and has not
          moved since - it is only used to deploy the app project from Visual Studio, so nothing
